@@ -43,6 +43,7 @@
 {
   "name": "冬日暖心好礼",
   "description": "中奖后请联系运营领取",
+  "template_html": "<!doctype html><html><head><title>{{.Campaign.Name}}</title></head><body><h1>{{.Campaign.Name}}</h1></body></html>",
   "mode": "instant",
   "starts_at": "2026-12-04T09:00:00+08:00",
   "ends_at": "2026-12-11T18:00:00+08:00",
@@ -63,6 +64,8 @@
 奖品 `image_url` 为可选首图 URL，可省略或传空字符串清除；仅支持 HTTP / HTTPS 地址，不含用户名密码，最长 2048 字节。管理台详情和 H5 奖品列表展示首图，加载失败时回退到默认样式。
 
 每场 1～50 个奖项。每项库存 1～1000000000，权重 0～1000000000；即时活动总权重大于 0。每人次数 1～100。创建或编辑时传入的 ID、状态、创建时间由服务器覆盖，奖项 ID 由服务器生成。发布时活动结束时间必须仍在未来。
+
+`template_html` 为每场活动的完整 Go HTML 模板，草稿可为空，发布前必须有效；发布时生成固定 HTML 并写入 `WebDir/h5/campaigns/{id}.html`，写盘失败会回滚发布，发布后不可修改。列表和公共活动 JSON 不返回模板源码，管理员单场详情返回源码。
 
 成功创建返回 HTTP 201 和活动对象；更新返回 HTTP 200。草稿查询中的库存为计划库存，发布后为实际余额，`inventory` 以奖项 ID 为键。状态操作和核销成功返回 `{"ok":true}`。
 
@@ -117,3 +120,15 @@
 只有提交成功才消耗次数和库存。网络异常、超时、503 或不确定的 500 可使用原 `Idempotency-Key` 带退避重试。不要用新键盲目重试，以免一次点击产生多次参与。多次独立抽奖则必须使用不同键。
 
 `GET /healthz` 返回进程状态，`GET /readyz` 检查数据库连通性。
+
+
+## H5 模板接口
+
+以下两个接口均需要管理员 Bearer 密钥：
+
+- `GET /api/admin/templates/default`：返回 `{ "html": "完整默认模板" }`，由用户主动点击填入。
+- `POST /api/admin/templates/preview`：请求 `{ "campaign": {活动配置}, "phase": "active", "result": "won" }`，返回 `{ "html": "已静态化的模拟预览页面" }`。`phase` 支持 `active/upcoming/paused/ended`，`result` 支持 `won/lost`；定时活动模拟报名成功。该接口不保存活动、页面或参与记录。
+
+公开活动页面 `GET/HEAD /h5/campaigns/{id}` 直接读取发布时生成的 HTML 文件，不查询数据库；缺失文件返回 404，磁盘读取失败返回 503。`?download=1` 返回同一 HTML 文件下载。`/h5` 为活动入口，`/h5/preview` 为管理台使用的隔离预览容器，不接收真实参与请求。
+
+模板语法、SDK 接口与迁移说明见 [H5 活动模板](h5-templates.md)。
