@@ -16,7 +16,13 @@ const campaign = {
   winners: 25,
   remaining: 85,
   prizes: [
-    { id: "prize-a", name: "二等", weight: 30, stock: 100 },
+    {
+      id: "prize-a",
+      name: "二等",
+      image_url: "https://example.com/gift.png",
+      weight: 30,
+      stock: 100,
+    },
     { id: "prize-b", name: "特等", weight: 1, stock: 10 },
   ],
   inventory: { "prize-a": 79, "prize-b": 6 },
@@ -27,6 +33,12 @@ for (const direction of [3]) {
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 812 });
+    await page.route("https://example.com/gift.png", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="43" height="43"/>',
+      }),
+    );
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     let signedIn = false,
@@ -103,6 +115,14 @@ for (const direction of [3]) {
     });
     await page.goto(`/h5/campaigns/${campaignID}`);
     await expect(page.locator("[data-campaign-name]")).toHaveText("时光");
+    const prizeImage = page.locator("[data-prizes] img");
+    await expect(prizeImage).toHaveAttribute(
+      "src",
+      "https://example.com/gift.png",
+    );
+    await prizeImage.dispatchEvent("error");
+    await expect(prizeImage).toHaveCount(0);
+    await expect(page.locator(".prize-symbol").first()).toHaveText("礼");
     await expect(page.locator("[data-prizes]")).toContainText("29.70%");
     await expect(page.locator("[data-prizes]")).toContainText("0.99%");
     await page.screenshot({

@@ -211,6 +211,15 @@
       const icon = document.createElement("span");
       icon.className = "prize-symbol";
       icon.textContent = i === 0 ? "礼" : "赏";
+      if (p.image_url) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        img.addEventListener("error", () => img.remove(), { once: true });
+        img.src = p.image_url;
+        icon.append(img);
+      }
       row.append(icon);
       const copy = document.createElement("div"),
         name = document.createElement("h3"),

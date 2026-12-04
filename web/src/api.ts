@@ -2,7 +2,13 @@ export type Mode = "instant" | "scheduled";
 export type State = "draft" | "active" | "paused" | "completed";
 export type Phase =
   "draft" | "upcoming" | "ongoing" | "paused" | "awaiting_draw" | "ended";
-export type Prize = { id: string; name: string; weight: number; stock: number };
+export type Prize = {
+  id: string;
+  name: string;
+  image_url?: string;
+  weight: number;
+  stock: number;
+};
 export type Campaign = {
   id: string;
   name: string;

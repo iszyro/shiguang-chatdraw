@@ -877,13 +877,17 @@ function CampaignEditor({
   const stock = prizes.reduce((a, p) => a + p.stock, 0);
   function changePrize(
     index: number,
-    key: "name" | "weight" | "stock",
+    key: "name" | "image_url" | "weight" | "stock",
     value: string,
   ) {
     setPrizes((p) =>
       p.map((item, i) =>
         i === index
-          ? { ...item, [key]: key === "name" ? value : Number(value) }
+          ? {
+              ...item,
+              [key]:
+                key === "name" || key === "image_url" ? value : Number(value),
+            }
           : item,
       ),
     );
@@ -912,7 +916,8 @@ function CampaignEditor({
           draw_at: mode === "scheduled" ? new Date(drawAt).toISOString() : null,
           per_user_limit: mode === "scheduled" ? 1 : limit,
           miss_weight: mode === "instant" ? miss : 0,
-          prizes: prizes.map(({ name, weight, stock }) => ({
+          prizes: prizes.map(({ name, image_url, weight, stock }) => ({
+            image_url: image_url?.trim() || "",
             name,
             weight: mode === "instant" ? weight : 0,
             stock,
@@ -1053,14 +1058,27 @@ function CampaignEditor({
             </div>
             {prizes.map((p, i) => (
               <div className={`prize-row ${mode}`} key={p.id}>
-                <input
-                  aria-label={`奖品 ${i + 1} 名称`}
-                  required
-                  maxLength={60}
-                  placeholder={`奖品 ${i + 1}`}
-                  value={p.name}
-                  onChange={(e) => changePrize(i, "name", e.target.value)}
-                />
+                <div className="prize-info-fields">
+                  <input
+                    aria-label={`奖品 ${i + 1} 名称`}
+                    required
+                    maxLength={60}
+                    placeholder={`奖品 ${i + 1}`}
+                    value={p.name}
+                    onChange={(e) => changePrize(i, "name", e.target.value)}
+                  />
+                  <input
+                    aria-label={`奖品 ${i + 1} 首图 URL`}
+                    type="url"
+                    pattern="https?://.+"
+                    maxLength={2048}
+                    placeholder="首图 URL（选填，HTTP / HTTPS）"
+                    value={p.image_url || ""}
+                    onChange={(e) =>
+                      changePrize(i, "image_url", e.target.value)
+                    }
+                  />
+                </div>
                 <input
                   aria-label={`奖品 ${i + 1} 库存`}
                   required
@@ -1285,7 +1303,21 @@ function CampaignDetail({
             {c.prizes.map((p) => (
               <tr key={p.id}>
                 <td>
-                  <strong>{p.name}</strong>
+                  <div className="prize-name-cell">
+                    {p.image_url && (
+                      <img
+                        className="prize-thumbnail"
+                        src={p.image_url}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                      />
+                    )}
+                    <strong>{p.name}</strong>
+                  </div>
                 </td>
                 <td>
                   {c.mode === "instant"

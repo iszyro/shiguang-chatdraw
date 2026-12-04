@@ -20,6 +20,7 @@ test("create, edit, publish, draw, claim, pause and inspect audit records", asyn
   await page.getByLabel("活动名称", { exact: true }).fill(name);
   await page.getByLabel("活动说明").fill("端到端验证：草稿、发布、抽奖与核销");
   await page.getByLabel("奖品 1 名称").fill("E2E 精选礼盒");
+  await page.getByLabel("奖品 1 首图 URL").fill("https://example.com/gift.png");
   await page.getByLabel("奖品 1 库存").fill("20");
   await page.getByLabel("奖品 1 权重").fill("100");
   await page.getByLabel("未中奖权重").fill("0");
@@ -36,6 +37,9 @@ test("create, edit, publish, draw, claim, pause and inspect audit records", asyn
   await page.getByRole("button", { name: "保存为草稿" }).click();
   await page.getByRole("button", { name, exact: false }).first().click();
   await page.getByRole("button", { name: "编辑草稿" }).click();
+  await expect(page.getByLabel("奖品 1 首图 URL")).toHaveValue(
+    "https://example.com/gift.png",
+  );
   await page.getByLabel("活动说明").fill("端到端验证：编辑成功");
   await page.getByRole("button", { name: "保存为草稿" }).click();
   await page.getByRole("button", { name, exact: false }).first().click();

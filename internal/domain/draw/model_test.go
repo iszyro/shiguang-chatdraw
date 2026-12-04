@@ -2,6 +2,7 @@ package draw
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -182,6 +183,37 @@ func TestCampaignPhaseBoundaries(t *testing.T) {
 			c := Campaign{State: tt.state, Mode: tt.mode, StartsAt: tt.start, EndsAt: tt.end}
 			if got := c.PhaseAt(now); got != tt.want {
 				t.Fatalf("phase=%s want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPrizeImageURL(t *testing.T) {
+	for _, tc := range []struct {
+		url   string
+		valid bool
+	}{
+		{"", true},
+		{"https://example.com/gift.jpg?size=large&v=1", true},
+		{"http://example.com/礼物.png", true},
+		{"/gift.jpg", false},
+		{"javascript:alert(1)", false},
+		{"data:image/png;base64,abc", false},
+		{"https://", false},
+		{"https://example.com/a b.png", false},
+		{"https://user:pass@example.com/gift.jpg", false},
+		{"https://example.com/%zz", false},
+		{"https://example.com/" + strings.Repeat("a", 2048), false},
+	} {
+		t.Run(tc.url, func(t *testing.T) {
+			c := validCampaign()
+			c.Prizes[0].ImageURL = tc.url
+			err := c.Validate()
+			if tc.valid && err != nil {
+				t.Fatal(err)
+			}
+			if !tc.valid && !errors.Is(err, ErrInvalid) {
+				t.Fatalf("expected invalid image URL, got %v", err)
 			}
 		})
 	}

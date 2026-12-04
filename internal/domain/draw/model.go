@@ -3,6 +3,7 @@ package draw
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -30,10 +31,11 @@ const (
 )
 
 type Prize struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Weight int64  `json:"weight"`
-	Stock  int64  `json:"stock"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	ImageURL string `json:"image_url,omitempty"`
+	Weight   int64  `json:"weight"`
+	Stock    int64  `json:"stock"`
 }
 
 // Campaign is the aggregate root. Prize definitions become immutable on publication.
@@ -80,6 +82,12 @@ func (c Campaign) Validate() error {
 	for _, p := range c.Prizes {
 		if strings.TrimSpace(p.Name) == "" || len(p.Name) > 200 || p.Stock < 1 || p.Stock > 1_000_000_000 || p.Weight < 0 || p.Weight > 1_000_000_000 {
 			return invalid("奖项名称、库存或权重不合法")
+		}
+		if p.ImageURL != "" {
+			u, err := url.Parse(p.ImageURL)
+			if err != nil || len(p.ImageURL) > 2048 || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.ContainsAny(p.ImageURL, " \t\r\n") {
+				return invalid("奖品首图 URL 须为有效的 HTTP 或 HTTPS 地址，且不超过 2048 字节")
+			}
 		}
 		stock += p.Stock
 		weight += p.Weight

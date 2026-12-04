@@ -54,7 +54,20 @@ for (const forceMissingAPI of [false, true]) {
     await page.getByRole("button", { name: "删除奖品 1", exact: true }).click();
     await expect(page.getByLabel("奖品 2 名称")).toHaveCount(0);
     await page.getByLabel("奖品 1 名称").fill("删除后仍可编辑");
-    await page.getByRole("button", { name: "取消", exact: true }).click();
+    await page.getByLabel("活动名称", { exact: true }).fill("首图配置验证");
+    await page
+      .getByLabel("奖品 1 首图 URL")
+      .fill("https://example.com/gift.png");
+    const saved = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/admin/campaigns",
+    );
+    await page.getByRole("button", { name: "保存为草稿", exact: true }).click();
+    expect((await saved).postDataJSON().prizes[0]).toMatchObject({
+      name: "删除后仍可编辑",
+      image_url: "https://example.com/gift.png",
+    });
     await expect(
       page.getByRole("heading", { name: "工作台概览." }),
     ).toBeVisible();
