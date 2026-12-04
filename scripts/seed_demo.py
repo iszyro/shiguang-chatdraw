@@ -52,8 +52,10 @@ def request(path, body=None, user=None, method=None):
 now = dt.datetime.now(dt.timezone.utc)
 iso = lambda d: d.isoformat()
 batch = secrets.token_hex(3)
+template_html = request("/api/admin/templates/default")["html"]
 for name, mode, state, count in [("冬日暖心好礼", "instant", "active", 60), ("周末幸运签", "scheduled", "active", 18), ("会员专属惊喜", "instant", "paused", 12), ("新年好运计划", "scheduled", "draft", 0)]:
     campaign = request("/api/admin/campaigns", {
+        "template_html": template_html,
         "name": name, "description": "演示活动 · 真实接口数据，可自行管理",
         "mode": mode, "starts_at": iso(now - dt.timedelta(hours=1)),
         "ends_at": iso(now + dt.timedelta(days=7)),

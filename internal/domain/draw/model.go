@@ -44,6 +44,7 @@ type Campaign struct {
 	ID           string     `json:"id"`
 	Name         string     `json:"name"`
 	Description  string     `json:"description"`
+	TemplateHTML string     `json:"template_html,omitempty"`
 	Mode         Mode       `json:"mode"`
 	State        State      `json:"state"`
 	StartsAt     time.Time  `json:"starts_at"`

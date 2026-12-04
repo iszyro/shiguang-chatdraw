@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { installCampaignPage } from "./h5-fixture";
 
 const id = "7fcac750-4ade-4184-8700-cc4608e0f444";
 
@@ -46,6 +47,17 @@ for (const signedIn of [false, true]) {
           json: { used: 0, remaining: 2, latest_record: null },
         });
       throw new Error(`Unexpected request: ${path}`);
+    });
+    await installCampaignPage(page, {
+      id,
+      name: "状态同步",
+      mode: "instant",
+      state: "active",
+      starts_at: new Date(Date.now() - 3600000).toISOString(),
+      ends_at: new Date(Date.now() + 86400000).toISOString(),
+      per_user_limit: 2,
+      miss_weight: 1,
+      prizes: [{ id: "prize", name: "礼物", stock: 10, weight: 1 }],
     });
     await page.goto(`/h5/campaigns/${id}`);
     const button = page.locator(".footer [data-participate]");
@@ -119,6 +131,17 @@ for (const code of ["campaign_closed", "participation_limit"]) {
         });
       }
       throw new Error(`Unexpected request: ${path}`);
+    });
+    await installCampaignPage(page, {
+      id,
+      name: "状态同步",
+      mode: "instant",
+      state: "active",
+      starts_at: new Date(Date.now() - 3600000).toISOString(),
+      ends_at: new Date(Date.now() + 86400000).toISOString(),
+      per_user_limit: 2,
+      miss_weight: 1,
+      prizes: [{ id: "prize", name: "礼物", stock: 10, weight: 1 }],
     });
     await page.goto(`/h5/campaigns/${id}`);
     // Stop the periodic poll: only the rejected submission can refresh the UI.

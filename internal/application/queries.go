@@ -34,6 +34,7 @@ func (s Service) PublicCampaign(ctx context.Context, id string) (CampaignView, e
 	if err == nil && v.State == draw.Draft {
 		err = draw.ErrNotFound
 	}
+	v.TemplateHTML = ""
 	return v, err
 }
 func (s Service) Campaigns(ctx context.Context, f Filter) (Page[CampaignView], error) {
@@ -42,6 +43,7 @@ func (s Service) Campaigns(ctx context.Context, f Filter) (Page[CampaignView], e
 		return page, err
 	}
 	for i, v := range page.Items {
+		v.TemplateHTML = ""
 		page.Items[i] = campaignView(v)
 	}
 	if f.PublicOnly {

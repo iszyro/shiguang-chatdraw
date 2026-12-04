@@ -7,16 +7,26 @@ import (
 	"time"
 
 	"shiguang-chatdraw/internal/domain/draw"
+	"shiguang-chatdraw/internal/h5"
 )
 
 type useCaseStore struct {
 	Store
-	tx  *useCaseTx
-	due draw.Campaign
+	tx        *useCaseTx
+	due       draw.Campaign
+	commitErr error
 }
 
 func (s *useCaseStore) Transaction(_ context.Context, fn func(Transaction) error) error {
-	return fn(s.tx)
+	before := *s.tx
+	err := fn(s.tx)
+	if err == nil {
+		err = s.commitErr
+	}
+	if err != nil && !errors.Is(err, ErrCommitUnknown) {
+		*s.tx = before
+	}
+	return err
 }
 func (s *useCaseStore) SettleDue(_ context.Context, fn func(Transaction, draw.Campaign) error) (bool, error) {
 	err := fn(s.tx, s.due)
@@ -104,10 +114,10 @@ func testUseCase() (Service, *useCaseTx) {
 	now := time.Now().UTC()
 	tx := &useCaseTx{
 		now: now, stock: true,
-		campaign: draw.Campaign{ID: "campaign", Name: "活动", State: draw.Active, Mode: draw.Instant, StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour), PerUserLimit: 1, Prizes: []draw.Prize{{ID: "prize", Name: "奖品", Stock: 2, Weight: 1}}},
+		campaign: draw.Campaign{ID: "campaign", Name: "活动", TemplateHTML: h5.DefaultTemplate, State: draw.Active, Mode: draw.Instant, StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour), PerUserLimit: 1, Prizes: []draw.Prize{{ID: "prize", Name: "奖品", Stock: 2, Weight: 1}}},
 		awards:   map[string][]string{}, remaining: map[string]int64{},
 	}
-	return Service{Store: &useCaseStore{tx: tx}}, tx
+	return Service{Store: &useCaseStore{tx: tx}, Pages: &memoryPages{}}, tx
 }
 
 func TestParticipationReplayPrecedesWindowAndQuotaChecks(t *testing.T) {
@@ -231,6 +241,67 @@ func TestScheduledSettlementAssignsUniqueWinnersAndPreservesUnusedStock(t *testi
 		}
 		if len(seen) != min(len(participants), 3) {
 			t.Fatalf("winner count: %d", len(seen))
+		}
+	}
+}
+
+func TestPublishRejectsMissingOrBrokenTemplateBeforeInventory(t *testing.T) {
+	for _, source := range []string{"", "{{", "<head></head><body>{{.Campaign.Missing}}</body>"} {
+		s, tx := testUseCase()
+		tx.campaign.State = draw.Draft
+		tx.campaign.TemplateHTML = source
+		if err := s.Transition(context.Background(), tx.campaign.ID, "publish", "admin"); !errors.Is(err, draw.ErrInvalid) {
+			t.Fatal(err)
+		}
+		if tx.inventory || tx.campaign.State != draw.Draft || s.Pages.(*memoryPages).html != "" || len(tx.audits) != 0 {
+			t.Fatal("failed generation changed publication state")
+		}
+	}
+	s, tx := testUseCase()
+	tx.campaign.State = draw.Draft
+	s.Pages.(*memoryPages).err = errors.New("storage unavailable")
+	if err := s.Transition(context.Background(), tx.campaign.ID, "publish", "admin"); !errors.Is(err, s.Pages.(*memoryPages).err) {
+		t.Fatal(err)
+	}
+	if tx.inventory || tx.campaign.State != draw.Draft {
+		t.Fatal("page storage failure published campaign")
+	}
+}
+
+type memoryPages struct {
+	html string
+	err  error
+}
+
+func (p *memoryPages) Exists(string) (bool, error) { return p.html != "", nil }
+func (p *memoryPages) Remove(string) error         { p.html = ""; return nil }
+func (p *memoryPages) Write(_ context.Context, _ string, html string) (func(bool) error, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
+	p.html = html
+	return func(keep bool) error {
+		if !keep {
+			p.html = ""
+		}
+		return nil
+	}, nil
+}
+func TestPageCleanupAfterCommitFailure(t *testing.T) {
+	for _, uncertain := range []bool{false, true} {
+		s, tx := testUseCase()
+		tx.campaign.State = draw.Draft
+		if uncertain {
+			s.Store.(*useCaseStore).commitErr = ErrCommitUnknown
+		} else {
+			s.Store.(*useCaseStore).commitErr = errors.New("rollback")
+		}
+		if err := s.Transition(context.Background(), tx.campaign.ID, "publish", "admin"); err == nil {
+			t.Fatal("expected commit error")
+		}
+		exists := s.Pages.(*memoryPages).html != ""
+		if exists != uncertain {
+			t.Fatalf("commit uncertain=%v, file retained=%v", uncertain, exists)
 		}
 	}
 }

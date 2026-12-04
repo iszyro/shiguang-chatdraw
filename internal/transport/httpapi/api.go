@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"shiguang-chatdraw/internal/application"
 	"shiguang-chatdraw/internal/domain/draw"
+	"shiguang-chatdraw/internal/h5"
 )
 
 type API struct {
@@ -36,6 +37,8 @@ func NewWithAuth(service application.Service, adminKey string, auth *Auth) http.
 	if auth != nil {
 		auth.routes(mux)
 	}
+	mux.HandleFunc("GET /api/admin/templates/default", a.admin(a.defaultTemplate))
+	mux.HandleFunc("POST /api/admin/templates/preview", a.admin(a.previewTemplate))
 	mux.HandleFunc("GET /api/admin/overview", a.admin(a.overview))
 	mux.HandleFunc("GET /api/admin/campaigns", a.admin(a.campaigns))
 	mux.HandleFunc("POST /api/admin/campaigns", a.admin(a.save))
@@ -97,7 +100,7 @@ func (a *API) admin(fn endpoint) http.HandlerFunc {
 var uuidPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
@@ -298,4 +301,42 @@ func (a *API) audits(w http.ResponseWriter, r *http.Request) error {
 		respond(w, 200, v)
 	}
 	return e
+}
+
+func (a *API) defaultTemplate(w http.ResponseWriter, r *http.Request) error {
+	respond(w, 200, map[string]string{"html": h5.DefaultTemplate})
+	return nil
+}
+func (a *API) previewTemplate(w http.ResponseWriter, r *http.Request) error {
+	var input struct {
+		Campaign draw.Campaign `json:"campaign"`
+		Phase    string        `json:"phase"`
+		Result   string        `json:"result"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		return err
+	}
+	if err := input.Campaign.Validate(); err != nil {
+		return err
+	}
+	switch input.Phase {
+	case "active", "paused", "upcoming", "ended":
+	default:
+		return fmt.Errorf("%w: 预览状态不合法", draw.ErrInvalid)
+	}
+	switch input.Result {
+	case "won", "lost":
+	default:
+		return fmt.Errorf("%w: 预览结果不合法", draw.ErrInvalid)
+	}
+	input.Campaign.State = draw.Active
+	if input.Campaign.ID == "" {
+		input.Campaign.ID = "00000000-0000-4000-8000-000000000000"
+	}
+	html, err := h5.Render(input.Campaign, h5.Options{Preview: true, Phase: input.Phase, Result: input.Result})
+	if err != nil {
+		return err
+	}
+	respond(w, 200, map[string]string{"html": html})
+	return nil
 }

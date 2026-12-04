@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { installCampaignPage } from "./h5-fixture";
 const id = "7fcac750-4ade-4184-8700-cc4608e0f444";
 const activity = {
   id,
@@ -15,11 +16,7 @@ const activity = {
   inventory: { p: 10 },
   remaining: 10,
 };
-for (const path of [
-  "/h5",
-  "/h5/",
-  `/h5/campaigns/${id}`,
-]) {
+for (const path of ["/h5", "/h5/", `/h5/campaigns/${id}`]) {
   test(`public entry ${path} serves selected C instead of admin`, async ({
     page,
   }) => {
@@ -38,6 +35,7 @@ for (const path of [
         return route.fulfill({ json: { items: [activity], total: 1 } });
       return route.fulfill({ json: activity });
     });
+    await installCampaignPage(page, activity);
     await page.goto(path);
     await expect(page.locator("[data-campaign-name]")).toHaveText(
       activity.name,
@@ -77,11 +75,7 @@ test("empty public activity list has a usable empty state", async ({
   await expect(page.locator("[data-campaign-name]")).toHaveText(
     "新的惊喜正在准备",
   );
-  await expect(
-    page.getByRole("button", { name: "暂无活动", exact: true }),
-  ).toBeDisabled();
-  await page.getByRole("button", { name: "打开活动中心" }).click();
-  await expect(page.getByRole("dialog", { name: "活动中心" })).toBeVisible();
+  await expect(page.locator("[data-activity-list]")).toBeEmpty();
 });
 
 test("activity center switches the public deep link without opening admin", async ({
@@ -118,6 +112,8 @@ test("activity center switches the public deep link without opening admin", asyn
       json: u.pathname.endsWith(other.id) ? other : activity,
     });
   });
+  await installCampaignPage(page, activity);
+  await installCampaignPage(page, other);
   await page.goto("/h5");
   await expect(page.locator("[data-campaign-name]")).toHaveText(activity.name);
   await page.getByRole("button", { name: "打开活动中心" }).click();

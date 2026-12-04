@@ -23,7 +23,7 @@ func TestPublicH5RoutesNeverServeAdminAndKeepStrictCSP(t *testing.T) {
 	}
 	server := httptest.NewServer(New(dir))
 	defer server.Close()
-	for _, path := range []string{"/h5", "/h5/", "/h5/index.html", "/h5/campaigns/544925a7-e810-48bd-ae07-984a754ab552"} {
+	for _, path := range []string{"/h5", "/h5/", "/h5/index.html"} {
 		response, err := server.Client().Get(server.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -55,14 +55,7 @@ func TestPublicH5RoutesNeverServeAdminAndKeepStrictCSP(t *testing.T) {
 	if response.StatusCode != 200 || !strings.Contains(response.Header.Get("Content-Type"), "javascript") {
 		t.Fatal("H5 runtime not executable")
 	}
-	response, err = server.Client().Get(server.URL + "/h5/campaigns/544925a7-e810-48bd-ae07-984a754ab552?tab=records")
-	if err != nil {
-		t.Fatal(err)
-	}
-	response.Body.Close()
-	if response.Request.URL.Path != "/h5/campaigns/544925a7-e810-48bd-ae07-984a754ab552" || response.Request.URL.Query().Get("tab") != "records" {
-		t.Fatal("lost public deep link")
-	}
+
 }
 func TestStaticRoutesDoNotHideMissingFilesOrAcceptWrites(t *testing.T) {
 	handler := New(t.TempDir())
@@ -73,5 +66,43 @@ func TestStaticRoutesDoNotHideMissingFilesOrAcceptWrites(t *testing.T) {
 		if recorder.Code != want {
 			t.Fatalf("%s: %d", method, recorder.Code)
 		}
+	}
+}
+
+func TestCampaignRoutesServeFilesWithoutDatabase(t *testing.T) {
+	dir := t.TempDir()
+	id := "544925a7-e810-48bd-ae07-984a754ab552"
+	pages := filepath.Join(dir, "h5", "campaigns")
+	if err := os.MkdirAll(pages, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pages, id+".html"), []byte("<html>STATIC_PAGE</html>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	handler := New(dir)
+	for _, suffix := range []string{"", "/", ".html"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", "/h5/campaigns/"+id+suffix+"?download=1", nil))
+		if w.Code != 200 || w.Body.String() != "<html>STATIC_PAGE</html>" {
+			t.Fatalf("file response %d %s", w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Header().Get("Content-Disposition"), ".html") {
+			t.Fatal("download missing")
+		}
+		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "'unsafe-inline'") {
+			t.Fatal("custom scripts blocked")
+		}
+	}
+	for _, path := range []string{"/h5/campaigns/", "/h5/campaigns/.stage-test", "/h5/campaigns/00000000-0000-4000-8000-000000000000"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 404 {
+			t.Fatal(path, w.Code)
+		}
+	}
+	preview := httptest.NewRecorder()
+	handler.ServeHTTP(preview, httptest.NewRequest("GET", "/h5/preview", nil))
+	if !strings.Contains(preview.Header().Get("Content-Security-Policy"), "connect-src 'none'") {
+		t.Fatal("preview can call live APIs")
 	}
 }

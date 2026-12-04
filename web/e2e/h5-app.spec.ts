@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { installCampaignPage } from "./h5-fixture";
 
 const campaignID = "7fcac750-4ade-4184-8700-cc4608e0f444";
 const campaign = {
@@ -113,6 +114,7 @@ for (const direction of [3]) {
         });
       throw new Error("unexpected API: " + u.pathname);
     });
+    await installCampaignPage(page, campaign);
     await page.goto(`/h5/campaigns/${campaignID}`);
     await expect(page.locator("[data-campaign-name]")).toHaveText("时光");
     const prizeImage = page.locator("[data-prizes] img");
@@ -227,6 +229,13 @@ test("scheduled H5 enrolls once and refreshes the published result", async ({
         },
       });
     throw new Error("wrong scheduled endpoint: " + path);
+  });
+  await installCampaignPage(page, {
+    ...campaign,
+    mode: "scheduled",
+    draw_at: campaign.ends_at,
+    miss_weight: 0,
+    prizes: campaign.prizes.map((p) => ({ ...p, image_url: "", weight: 0 })),
   });
   await page.goto(`/h5/campaigns/${campaignID}`);
   await expect(page.locator("[data-mode]").first()).toHaveText("定时开奖");

@@ -93,7 +93,11 @@ func loadCampaign(ctx context.Context, q queryer, id, lock string) (draw.Campaig
 	var raw []byte
 	var state draw.State
 	var created time.Time
-	err := q.QueryRow(ctx, "SELECT config,state,created_at FROM campaigns WHERE id=$1 "+lock, id).Scan(&raw, &state, &created)
+	configColumn := "config"
+	if lock == "FOR SHARE" {
+		configColumn = "(config - 'template_html')"
+	}
+	err := q.QueryRow(ctx, "SELECT "+configColumn+",state,created_at FROM campaigns WHERE id=$1 "+lock, id).Scan(&raw, &state, &created)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, draw.ErrNotFound
 	}

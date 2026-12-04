@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"shiguang-chatdraw/internal/domain/draw"
+	"shiguang-chatdraw/internal/h5"
 )
 
 type CampaignView struct {
@@ -85,9 +86,24 @@ type Transaction interface {
 	CompleteSettlement(context.Context, string) error
 }
 
-type Service struct{ Store Store }
+// PageFiles publishes artifacts separately from template source persistence.
+type PageFiles interface {
+	Exists(string) (bool, error)
+	Remove(string) error
+	Write(context.Context, string, string) (func(bool) error, error)
+}
+
+var ErrCommitUnknown = errors.New("transaction commit outcome unknown")
+
+type Service struct {
+	Store Store
+	Pages PageFiles
+}
 
 func (s Service) Save(ctx context.Context, c draw.Campaign, actor string, update bool) (draw.Campaign, error) {
+	if len(c.TemplateHTML) > h5.MaxTemplateBytes {
+		return c, fmt.Errorf("%w: 模板不得超过 256 KiB", draw.ErrInvalid)
+	}
 	if err := c.Validate(); err != nil {
 		return c, err
 	}
@@ -123,7 +139,8 @@ func (s Service) Save(ctx context.Context, c draw.Campaign, actor string, update
 }
 
 func (s Service) Transition(ctx context.Context, id, action, actor string) error {
-	return s.Store.Transaction(ctx, func(tx Transaction) error {
+	var undo func(bool) error
+	err := s.Store.Transaction(ctx, func(tx Transaction) error {
 		c, err := tx.Campaign(ctx, id, true)
 		if err != nil {
 			return err
@@ -135,7 +152,15 @@ func (s Service) Transition(ctx context.Context, id, action, actor string) error
 		if err = c.Transition(action, now); err != nil {
 			return err
 		}
+		var html string
 		if action == "publish" {
+			if s.Pages == nil {
+				return fmt.Errorf("H5 page files are not configured")
+			}
+			html, err = h5.Render(c, h5.Options{})
+			if err != nil {
+				return err
+			}
 			if err = tx.InitInventory(ctx, c); err != nil {
 				return err
 			}
@@ -143,8 +168,102 @@ func (s Service) Transition(ctx context.Context, id, action, actor string) error
 		if err = tx.SetState(ctx, id, c.State); err != nil {
 			return err
 		}
-		return tx.Audit(ctx, actor, "campaign."+action, id)
+		if err = tx.Audit(ctx, actor, "campaign."+action, id); err != nil {
+			return err
+		}
+		if action == "publish" {
+			// The campaign lock confirms this is still a draft in the database.
+			// Remove an artifact left by an interrupted, rolled-back publication.
+			if err = s.Pages.Remove(id); err != nil {
+				return err
+			}
+			undo, err = s.Pages.Write(ctx, id, html)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
 	})
+	return s.finishPageWrite(id, err, undo)
+}
+
+func (s Service) finishPageWrite(id string, err error, undo func(bool) error) error {
+	// A lost commit acknowledgement may mean the campaign is already published.
+	// Keep the complete artifact; a retry or explicit backfill reconciles the database state.
+	if undo == nil {
+		return err
+	}
+	if err == nil || errors.Is(err, ErrCommitUnknown) {
+		if cleanupErr := undo(true); cleanupErr != nil {
+			return errors.Join(err, cleanupErr)
+		}
+		return err
+	}
+	// Reacquire the campaign lock before touching the artifact: another
+	// publisher may already have retried after the failed commit released it.
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cleanupErr := s.Store.Transaction(cleanupCtx, func(tx Transaction) error {
+		if _, e := tx.Campaign(cleanupCtx, id, true); e != nil {
+			return e
+		}
+		return undo(false)
+	})
+	if cleanupErr != nil {
+		return errors.Join(err, fmt.Errorf("remove unpublished H5 file: %w", cleanupErr))
+	}
+	return err
+}
+
+// BackfillPages is an explicit one-off operation. Existing files are preserved;
+// historical published campaigns without a source receive the default template.
+func (s Service) BackfillPages(ctx context.Context) error {
+	if s.Pages == nil {
+		return fmt.Errorf("H5 page files are not configured")
+	}
+	for offset := 0; ; offset += 100 {
+		page, err := s.Store.Campaigns(ctx, Filter{Limit: 100, Offset: offset})
+		if err != nil {
+			return err
+		}
+		for _, item := range page.Items {
+			var undo func(bool) error
+			err = s.Store.Transaction(ctx, func(tx Transaction) error {
+				c, e := tx.Campaign(ctx, item.ID, true)
+				if e != nil {
+					return e
+				}
+				if c.State == draw.Draft {
+					return s.Pages.Remove(c.ID)
+				}
+				exists, e := s.Pages.Exists(c.ID)
+				if e != nil {
+					return e
+				}
+				if exists {
+					return nil
+				}
+				if strings.TrimSpace(c.TemplateHTML) == "" {
+					c.TemplateHTML = h5.DefaultTemplate
+					if e = tx.SaveCampaign(ctx, c, true); e != nil {
+						return e
+					}
+				}
+				html, e := h5.Render(c, h5.Options{})
+				if e != nil {
+					return e
+				}
+				undo, e = s.Pages.Write(ctx, c.ID, html)
+				return e
+			})
+			if err = s.finishPageWrite(item.ID, err, undo); err != nil {
+				return err
+			}
+		}
+		if len(page.Items) < 100 {
+			return nil
+		}
+	}
 }
 
 func (s Service) Participate(ctx context.Context, id, user, key string, mode draw.Mode) (r draw.Record, err error) {

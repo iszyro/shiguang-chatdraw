@@ -13,6 +13,7 @@ import (
 
 	"shiguang-chatdraw/internal/application"
 	"shiguang-chatdraw/internal/infrastructure/postgres"
+	"shiguang-chatdraw/internal/infrastructure/staticpages"
 	"shiguang-chatdraw/internal/infrastructure/wechat"
 	"shiguang-chatdraw/internal/transport/httpapi"
 	"shiguang-chatdraw/internal/transport/webui"
@@ -27,6 +28,7 @@ func main() {
 func run() error {
 	migrate := flag.Bool("migrate", false, "apply migrations before serving")
 	migrateOnly := flag.Bool("migrate-only", false, "apply migrations and exit")
+	backfillH5 := flag.Bool("backfill-h5", false, "generate missing published H5 files once and exit")
 	flag.Parse()
 	var cfg config
 	var err error
@@ -60,7 +62,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	service := application.Service{Store: store}
+	service := application.Service{Store: store, Pages: staticpages.New(cfg.WebDir)}
+	if *backfillH5 {
+		return service.BackfillPages(ctx)
+	}
 	api := httpapi.NewWithAuth(service, cfg.AdminAPIKey, auth)
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)

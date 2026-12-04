@@ -2,173 +2,20 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width,initial-scale=1,viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#172536" />
-    <title>拾光 ChatDraw · 幸运活动</title>
-    <link rel="stylesheet" href="/h5/app.css" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>拾光 · 活动中心</title>
+    <link rel="stylesheet" href="/h5/v1/app.css" />
   </head>
   <body class="gallery-theme">
     <main>
-      <header class="top">
-        <button class="brand" data-activities aria-label="打开活动中心">
-          <span class="brand-mark">✦</span
-          ><span>拾光<span class="brand-subtitle">活动中心</span></span></button
-        ><button class="profile" data-profile>登录</button>
-      </header>
-      <section class="gallery-hero">
-        <img
-          class="gallery-photo"
-          decoding="async"
-          src="/h5/gift-scene.png"
-          alt="蓝色背景中的无品牌礼盒活动氛围图"
-        />
-        <div class="gallery-heading">
-          <p>给认真生活的你，一点小惊喜。</p>
-          <h1>今天的好礼，<br />等一个有缘人。</h1>
-          <span class="state" data-state>加载中</span>
-        </div>
-        <p class="gallery-photo-caption">
-          活动意向图，实际奖品以列表和主办方说明为准。
-        </p>
-      </section>
-      <section class="gallery-sheet">
-        <h2 data-campaign-name>正在加载活动</h2>
-        <div class="metadata">
-          <span data-time-label>活动时间</span><span data-mode></span>
-        </div>
-        <p class="status-note" data-date></p>
-        <p class="status-note" data-status-note></p>
-      </section>
-      <div class="error" data-error role="alert"></div>
+      <header class="top"><span class="brand">✦ 拾光 · 活动中心</span></header>
       <section class="section">
-        <div class="section-title">
-          <h2>这次的好礼</h2>
-          <span data-mode>加载中</span>
-        </div>
-        <div class="prizes" data-prizes>
-          <p class="loading-copy">正在加载奖品…</p>
-        </div>
+        <h1 data-campaign-name>正在寻找一份惊喜</h1>
+        <p data-error role="alert"></p>
+        <div data-activity-list></div>
+        <button class="dialog-button" data-more hidden>查看更多活动</button>
       </section>
-      <section class="section compact">
-        <button class="record-link" data-records>
-          我的参与记录<svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path d="M8 6h10M8 12h10M8 18h10M3 6h1M3 12h1M3 18h1" />
-          </svg></button
-        ><button class="small-link" data-open-rules>活动规则与领奖说明</button>
-      </section>
-      <p class="screen-note">
-        每一份参与，都有记录。<br />中奖后请按活动说明领取奖品。
-      </p>
-      <footer class="footer">
-        <div class="chance">
-          <span data-chance-label>登录后查看机会</span><br /><strong
-            data-opportunity
-            >—</strong
-          >
-          次
-        </div>
-        <button class="participate" data-participate disabled>正在加载…</button>
-      </footer>
     </main>
-    <dialog id="login-dialog" aria-labelledby="login-title">
-      <div class="dialog-title">
-        <h2 id="login-title" tabindex="-1">先认识一下你</h2>
-      </div>
-      <p class="dialog-copy" data-login-mode>正在读取登录方式…</p>
-      <button class="dialog-button wechat-button" data-wechat hidden disabled>
-        <img
-          class="wechat-logo"
-          src="/h5/wechat-logo.svg"
-          alt=""
-          aria-hidden="true"
-        />微信登录
-      </button>
-      <form data-dev-form hidden>
-        <label class="login-label" for="local-id">本地体验用户 ID</label
-        ><input
-          id="local-id"
-          data-local-id
-          value="local-demo"
-          required
-          pattern="[a-zA-Z0-9_\-]{1,64}"
-          maxlength="64"
-          autocomplete="username"
-        /><button class="dialog-button" data-local-login>
-          使用体验账号登录
-        </button>
-      </form>
-      <p class="login-error" data-login-error role="alert"></p>
-    </dialog>
-    <dialog id="account-dialog" aria-labelledby="account-title">
-      <div class="dialog-title">
-        <h2 id="account-title">我的账户</h2>
-        <button class="close" data-close aria-label="关闭账户">×</button>
-      </div>
-      <div class="account-body">
-        <strong data-account-name></strong
-        ><span class="auth-mode" data-auth-mode></span>
-        <p data-account-description>参与记录会保存在当前账号下。</p>
-      </div>
-      <button class="dialog-button secondary" data-logout>退出当前账号</button>
-    </dialog>
-    <dialog id="result-dialog" aria-labelledby="result-title">
-      <div class="dialog-title">
-        <span>你的参与结果</span
-        ><button class="close" data-close aria-label="关闭结果">×</button>
-      </div>
-      <div class="result-mark" data-result-mark>喜</div>
-      <h2 class="result-title" id="result-title" data-result-title></h2>
-      <p class="result-copy" data-result-copy></p>
-      <button class="dialog-button" data-close>收下这份心情</button>
-    </dialog>
-    <dialog id="records-dialog" aria-labelledby="records-title">
-      <div class="dialog-title">
-        <h2 id="records-title">我的参与记录</h2>
-        <button class="close" data-close aria-label="关闭记录">×</button>
-      </div>
-      <p class="fine-print">
-        只展示当前账号在这场活动中的记录，时间为北京时间。
-      </p>
-      <p class="dialog-error" data-record-error role="alert"></p>
-      <div data-record-list></div>
-      <button class="dialog-button record-more" data-record-more hidden>
-        加载更多记录
-      </button>
-    </dialog>
-    <dialog id="rules-dialog" aria-labelledby="rules-title">
-      <div class="dialog-title">
-        <h2 id="rules-title">活动规则</h2>
-        <button class="close" data-close aria-label="关闭规则">×</button>
-      </div>
-      <div class="rules">
-        <p data-rule-limit></p>
-        <p data-rule-mode></p>
-        <p data-description></p>
-        <p>
-          重复点击或网络重试不会重复消耗同一次参与机会。中奖后请按活动说明联系主办方完成领取。
-        </p>
-      </div>
-    </dialog>
-    <script src="/h5/app.js" defer></script>
-    <dialog id="activities-dialog" aria-labelledby="activities-title">
-      <div class="dialog-title">
-        <h2 id="activities-title">活动中心</h2>
-        <button class="close" data-close aria-label="关闭活动中心">×</button>
-      </div>
-      <p class="dialog-copy">选一场活动，留一份期待。</p>
-      <p class="dialog-error" data-activity-error role="alert"></p>
-      <div data-activity-list></div>
-      <button class="dialog-button record-more" data-activity-more hidden>
-        查看更多活动
-      </button>
-    </dialog>
+    <script src="/h5/directory.js" defer></script>
   </body>
 </html>

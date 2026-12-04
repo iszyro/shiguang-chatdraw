@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -56,7 +57,7 @@ func (s *Store) Campaigns(ctx context.Context, f application.Filter) (applicatio
 	if err := s.Pool.QueryRow(ctx, "SELECT count(*)"+where, f.Status, f.Search, f.PublicOnly).Scan(&out.Total); err != nil {
 		return out, err
 	}
-	rows, err := s.Pool.Query(ctx, "SELECT "+viewColumns+where+" ORDER BY c.created_at DESC,c.id DESC LIMIT $4 OFFSET $5", f.Status, f.Search, f.PublicOnly, f.Limit, f.Offset)
+	rows, err := s.Pool.Query(ctx, "SELECT "+strings.Replace(viewColumns, "c.config,", "(c.config - 'template_html'),", 1)+where+" ORDER BY c.created_at DESC,c.id DESC LIMIT $4 OFFSET $5", f.Status, f.Search, f.PublicOnly, f.Limit, f.Offset)
 	if err != nil {
 		return out, err
 	}

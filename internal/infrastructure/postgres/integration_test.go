@@ -13,6 +13,8 @@ import (
 
 	"shiguang-chatdraw/internal/application"
 	"shiguang-chatdraw/internal/domain/draw"
+	"shiguang-chatdraw/internal/h5"
+	"shiguang-chatdraw/internal/infrastructure/staticpages"
 )
 
 func testStore(t *testing.T) *Store {
@@ -59,11 +61,11 @@ func newCampaign(t *testing.T, s *Store, mode draw.Mode, stock int64, limit int)
 	t.Helper()
 	now := time.Now()
 	drawAt := now.Add(2 * time.Hour)
-	c, e := (application.Service{Store: s}).Save(context.Background(), draw.Campaign{Name: "并发验证", Description: "真实 PostgreSQL", Mode: mode, StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour), DrawAt: &drawAt, PerUserLimit: limit, Prizes: []draw.Prize{{Name: "一等奖", Stock: stock, Weight: 1}}}, "test", false)
+	c, e := (application.Service{Store: s}).Save(context.Background(), draw.Campaign{Name: "并发验证", TemplateHTML: h5.DefaultTemplate, Description: "真实 PostgreSQL", Mode: mode, StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour), DrawAt: &drawAt, PerUserLimit: limit, Prizes: []draw.Prize{{Name: "一等奖", Stock: stock, Weight: 1}}}, "test", false)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = (application.Service{Store: s}).Transition(context.Background(), c.ID, "publish", "test"); e != nil {
+	if e = (application.Service{Store: s, Pages: staticpages.New(t.TempDir())}).Transition(context.Background(), c.ID, "publish", "test"); e != nil {
 		t.Fatal(e)
 	}
 	return c

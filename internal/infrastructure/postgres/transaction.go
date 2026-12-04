@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,7 +25,11 @@ func (s *Store) Transaction(ctx context.Context, fn func(application.Transaction
 	if err = fn(&transaction{tx}); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	err = tx.Commit(ctx)
+	if err != nil && !errors.Is(err, pgx.ErrTxCommitRollback) {
+		return fmt.Errorf("%w: %w", application.ErrCommitUnknown, err)
+	}
+	return err
 }
 
 func (t *transaction) Now(ctx context.Context) (now time.Time, err error) {
