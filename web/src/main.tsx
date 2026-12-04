@@ -17,6 +17,7 @@ import {
   CircleHelp,
   ClipboardList,
   Copy,
+  Code2,
   Download,
   ExternalLink,
   Gift,
@@ -55,6 +56,10 @@ import {
 } from "./api";
 import { campaignPhase, type Phase } from "./api";
 import "./styles.css";
+import {
+  TemplateWorkspace,
+  blankTemplate,
+} from "./components/TemplateWorkspace";
 
 type Nav = "overview" | "campaigns" | "records" | "audits" | "settings";
 const navigation: { id: Nav; label: string; icon: LucideIcon }[] = [
@@ -839,6 +844,33 @@ function createPrizeRow(stock: number, weight: number): Prize {
   return { id: `draft-prize-${++nextPrizeRowID}`, name: "", stock, weight };
 }
 
+function PrizeCoverPreview({ url, name }: { url: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  let valid = false;
+  try {
+    const parsed = new URL(url);
+    valid = ["http:", "https:"].includes(parsed.protocol) && !!parsed.hostname;
+  } catch {
+    /* Keep an empty cover slot while the URL is being entered. */
+  }
+  return (
+    <div className="prize-cover-preview">
+      {!valid ? (
+        <Gift size={23} aria-hidden="true" />
+      ) : failed ? (
+        <span role="status">图片加载失败</span>
+      ) : (
+        <img
+          src={url}
+          alt={`${name}首图预览`}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </div>
+  );
+}
+
 function CampaignEditor({
   campaign,
   onClose,
@@ -848,6 +880,14 @@ function CampaignEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [section, setSection] = useState<"settings" | "prizes" | "template">(
+    "settings",
+  );
+  const [previousTemplate, setPreviousTemplate] = useState<string | null>(null);
+  const [previewStatus, setPreviewStatus] = useState("编写 HTML 后自动预览");
+  const [previewPending, setPreviewPending] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const [name, setName] = useState(campaign?.name || "");
   const [description, setDescription] = useState(campaign?.description || "");
   const [mode, setMode] = useState(campaign?.mode || "instant");
@@ -871,6 +911,14 @@ function CampaignEditor({
   const [prizes, setPrizes] = useState<Prize[]>(
     () => campaign?.prizes || [createPrizeRow(100, 30)],
   );
+  const [templateHTML, setTemplateHTML] = useState(
+    campaign?.template_html || "",
+  );
+  const [templateBusy, setTemplateBusy] = useState(false);
+  const [previewHTML, setPreviewHTML] = useState("");
+  const [previewRevision, setPreviewRevision] = useState(0);
+  const [previewPhase, setPreviewPhase] = useState("active");
+  const [previewResult, setPreviewResult] = useState("won");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const total = prizes.reduce((a, p) => a + p.weight, miss);
@@ -892,37 +940,198 @@ function CampaignEditor({
       ),
     );
   }
+  function fingerprint(source = templateHTML) {
+    return JSON.stringify({
+      name,
+      description,
+      mode,
+      start,
+      end,
+      drawAt,
+      limit,
+      miss,
+      prizes,
+      source,
+      previewPhase,
+      previewResult,
+    });
+  }
+  function input(source = templateHTML) {
+    return {
+      name,
+      description,
+      template_html: source,
+      mode,
+      starts_at: new Date(start).toISOString(),
+      ends_at: new Date(end).toISOString(),
+      draw_at: mode === "scheduled" ? new Date(drawAt).toISOString() : null,
+      per_user_limit: mode === "scheduled" ? 1 : limit,
+      miss_weight: mode === "instant" ? miss : 0,
+      prizes: prizes.map(({ id, name, image_url, weight, stock }) => ({
+        id,
+        image_url: image_url?.trim() || "",
+        name,
+        weight: mode === "instant" ? weight : 0,
+        stock,
+      })),
+    };
+  }
+  function previewInput() {
+    // Incomplete draft fields use example values only in the isolated preview.
+    // Saving continues to use input() and the real form validation.
+    const number = (
+      value: number,
+      fallback: number,
+      min: number,
+      max: number,
+    ) =>
+      Number.isFinite(value)
+        ? Math.min(max, Math.max(min, Math.trunc(value)))
+        : fallback;
+    const starts = Number.isFinite(Date.parse(start))
+      ? Date.parse(start)
+      : Date.now();
+    const ends =
+      Number.isFinite(Date.parse(end)) && Date.parse(end) > starts
+        ? Date.parse(end)
+        : starts + 86400000;
+    const draw =
+      Number.isFinite(Date.parse(drawAt)) && Date.parse(drawAt) >= ends
+        ? Date.parse(drawAt)
+        : ends;
+    const preview = {
+      name: name.trim() || "预览活动",
+      description,
+      template_html: templateHTML,
+      mode,
+      starts_at: new Date(starts).toISOString(),
+      ends_at: new Date(ends).toISOString(),
+      draw_at: mode === "scheduled" ? new Date(draw).toISOString() : null,
+      per_user_limit: mode === "scheduled" ? 1 : number(limit, 1, 1, 100),
+      miss_weight: mode === "instant" ? number(miss, 0, 0, 1e9) : 0,
+      prizes: prizes.map((p, i) => {
+        let image = "";
+        try {
+          const url = new URL(p.image_url || "");
+          if (
+            ["http:", "https:"].includes(url.protocol) &&
+            !url.username &&
+            !url.password &&
+            !/\s/.test(p.image_url || "")
+          )
+            image = p.image_url || "";
+        } catch {
+          /* Partial image URLs must not block editing HTML. */
+        }
+        return {
+          ...p,
+          name: p.name.trim() || `示例奖品 ${i + 1}`,
+          image_url: image,
+          stock: number(p.stock, 1, 1, 1e9),
+          weight: mode === "instant" ? number(p.weight, 1, 0, 1e9) : 0,
+        };
+      }),
+    };
+    if (
+      mode === "instant" &&
+      preview.miss_weight === 0 &&
+      preview.prizes.every((p) => p.weight === 0)
+    )
+      preview.miss_weight = 1;
+    if (
+      mode === "scheduled" &&
+      preview.prizes.reduce((sum, p) => sum + p.stock, 0) > 100000
+    )
+      preview.prizes.forEach((p) => {
+        p.stock = 1;
+      });
+    return preview;
+  }
+  function validateForm() {
+    const invalid = formRef.current?.querySelector<
+      HTMLInputElement | HTMLTextAreaElement
+    >(":invalid");
+    if (invalid) {
+      const target = invalid.closest<HTMLElement>("[data-editor-section]")
+        ?.dataset.editorSection;
+      if (target === "settings" || target === "prizes") setSection(target);
+      requestAnimationFrame(() => {
+        invalid.focus();
+        invalid.reportValidity();
+      });
+      return false;
+    }
+    if (new Date(end) <= new Date(start)) {
+      setSection("settings");
+      setError("结束时间必须晚于开始时间");
+      return false;
+    }
+    if (mode === "scheduled" && new Date(drawAt) < new Date(end)) {
+      setSection("settings");
+      setError("开奖时间不能早于报名结束时间");
+      return false;
+    }
+    return true;
+  }
+  const previewKey = fingerprint();
+  useEffect(() => {
+    setPreviewError("");
+    setPreviewPending(false);
+    if (!templateHTML.trim()) {
+      setPreviewHTML("");
+      setPreviewStatus("编写 HTML 后自动预览");
+      return;
+    }
+    const controller = new AbortController();
+    setPreviewPending(true);
+    setPreviewStatus("正在实时渲染…");
+    void (async () => {
+      try {
+        const result = await api<{ html: string }>("/templates/preview", {
+          method: "POST",
+          signal: controller.signal,
+          body: JSON.stringify({
+            campaign: previewInput(),
+            phase: previewPhase,
+            result: previewResult,
+          }),
+        });
+        if (controller.signal.aborted) return;
+        setPreviewHTML(result.html);
+        setPreviewRevision((v) => v + 1);
+        setPreviewStatus("已自动更新");
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        setPreviewStatus("预览暂未更新");
+        setPreviewError(errorText(e));
+      } finally {
+        if (!controller.signal.aborted) setPreviewPending(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [previewKey]);
+  async function fillDefault() {
+    setTemplateBusy(true);
+    setError("");
+    try {
+      const result = await api<{ html: string }>("/templates/default");
+      setPreviousTemplate(templateHTML);
+      setTemplateHTML(result.html);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setTemplateBusy(false);
+    }
+  }
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
-    if (new Date(end) <= new Date(start)) {
-      setError("结束时间必须晚于开始时间");
-      return;
-    }
-    if (mode === "scheduled" && new Date(drawAt) < new Date(end)) {
-      setError("开奖时间不能早于报名结束时间");
-      return;
-    }
+    if (!validateForm()) return;
     setBusy(true);
     try {
       await api(campaign ? `/campaigns/${campaign.id}` : "/campaigns", {
         method: campaign ? "PUT" : "POST",
-        body: JSON.stringify({
-          name,
-          description,
-          mode,
-          starts_at: new Date(start).toISOString(),
-          ends_at: new Date(end).toISOString(),
-          draw_at: mode === "scheduled" ? new Date(drawAt).toISOString() : null,
-          per_user_limit: mode === "scheduled" ? 1 : limit,
-          miss_weight: mode === "instant" ? miss : 0,
-          prizes: prizes.map(({ name, image_url, weight, stock }) => ({
-            image_url: image_url?.trim() || "",
-            name,
-            weight: mode === "instant" ? weight : 0,
-            stock,
-          })),
-        }),
+        body: JSON.stringify(input()),
       });
       onSaved();
     } catch (e) {
@@ -931,233 +1140,326 @@ function CampaignEditor({
       setBusy(false);
     }
   }
+  const sections = [
+    { id: "settings", label: "活动设置", icon: Settings2 },
+    { id: "prizes", label: "奖品配置", icon: Gift },
+    { id: "template", label: "页面模板", icon: Code2 },
+  ] as const;
   return (
-    <Modal
-      title={campaign ? "编辑活动" : "创建抽奖活动"}
-      subtitle="先保存为草稿，检查无误后再发布。"
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-      wide
+    <section
+      className="campaign-editor"
+      aria-label={campaign ? "编辑活动" : "创建抽奖活动"}
     >
-      <form onSubmit={submit}>
-        <div className="modal-body">
-          <div className="form-section-label">
-            <Ticket size={17} />
-            基本信息
-          </div>
-          <label>
-            活动名称
-            <input
-              required
-              maxLength={60}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="例如：冬日暖心好礼"
-            />
-          </label>
-          <label>
-            活动说明
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={1000}
-              placeholder="向用户介绍活动内容和领奖方式"
-              rows={2}
-            />
-          </label>
-          <label>开奖方式</label>
-          <div className="mode-choices">
-            {(["instant", "scheduled"] as const).map((m) => (
-              <button
-                type="button"
-                key={m}
-                className={mode === m ? "choice selected" : "choice"}
-                onClick={() => setMode(m)}
-                aria-pressed={mode === m}
-              >
-                {m === "instant" ? (
-                  <Zap size={20} />
-                ) : (
-                  <CalendarDays size={20} />
-                )}
-                <div>
-                  <strong>{modeNames[m]}</strong>
-                  <small>
-                    {m === "instant"
-                      ? "参与后立即获得抽奖结果"
-                      : "先报名，到指定时间统一抽取"}
-                  </small>
-                </div>
-                {mode === m && <Check size={16} />}
-              </button>
-            ))}
-          </div>
-          <div className="form-grid">
-            <label>
-              {mode === "scheduled" ? "报名开始时间" : "活动开始时间"}
-              <input
-                type="datetime-local"
-                required
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-              />
-            </label>
-            <label>
-              {mode === "scheduled" ? "报名结束时间" : "活动结束时间"}
-              <input
-                type="datetime-local"
-                required
-                value={end}
-                onChange={(e) => setEnd(e.target.value)}
-              />
-            </label>
-          </div>
-          <p className="field-hint">
-            时间按当前设备时区输入（
-            {Intl.DateTimeFormat().resolvedOptions().timeZone}
-            ），列表统一显示北京时间。
-          </p>
-          {mode === "scheduled" ? (
-            <label>
-              统一开奖时间
-              <input
-                type="datetime-local"
-                required
-                value={drawAt}
-                onChange={(e) => setDrawAt(e.target.value)}
-              />
-            </label>
-          ) : (
-            <label>
-              每人可抽次数
-              <input
-                type="number"
-                min={1}
-                max={100}
-                step={1}
-                required
-                value={limit}
-                onChange={(e) => setLimit(Number(e.target.value))}
-              />
-            </label>
-          )}
-          <div className="form-section-label prize-section">
-            <Gift size={17} />
-            奖品设置
-            <span>
-              {num(stock)} {mode === "scheduled" ? "个中奖名额" : "份奖品"}
-            </span>
-          </div>
-          <div className="prize-editor">
-            <div className={`prize-row header ${mode}`}>
-              <span>奖品名称</span>
-              <span>{mode === "scheduled" ? "中奖名额" : "库存"}</span>
-              {mode === "instant" && <span>权重</span>}
-              <span />
+      <header className="editor-page-header">
+        <div className="editor-page-context">
+          <IconButton label="返回活动列表" onClick={onClose} disabled={busy}>
+            <ChevronLeft size={20} />
+          </IconButton>
+          <div>
+            <div className="editor-page-title">
+              <h1>{campaign ? "编辑活动" : "创建抽奖活动"}</h1>
+              <span>草稿</span>
             </div>
-            {prizes.map((p, i) => (
-              <div className={`prize-row ${mode}`} key={p.id}>
-                <div className="prize-info-fields">
-                  <input
-                    aria-label={`奖品 ${i + 1} 名称`}
-                    required
-                    maxLength={60}
-                    placeholder={`奖品 ${i + 1}`}
-                    value={p.name}
-                    onChange={(e) => changePrize(i, "name", e.target.value)}
-                  />
-                  <input
-                    aria-label={`奖品 ${i + 1} 首图 URL`}
-                    type="url"
-                    pattern="https?://.+"
-                    maxLength={2048}
-                    placeholder="首图 URL（选填，HTTP / HTTPS）"
-                    value={p.image_url || ""}
-                    onChange={(e) =>
-                      changePrize(i, "image_url", e.target.value)
-                    }
-                  />
-                </div>
+            <p>{name || "未命名活动"}</p>
+          </div>
+        </div>
+        <div className="editor-page-actions">
+          <span>
+            <ShieldCheck size={14} />
+            发布前可自由编辑
+          </span>
+          <Button
+            form="campaign-editor-form"
+            type="submit"
+            variant="primary"
+            disabled={busy || templateBusy}
+          >
+            {busy ? "正在保存…" : "保存为草稿"}
+          </Button>
+        </div>
+      </header>
+      <form
+        id="campaign-editor-form"
+        ref={formRef}
+        className="campaign-editor-form"
+        data-active-section={section}
+        noValidate
+        onSubmit={submit}
+      >
+        <div className="editor-task-tabs" role="tablist" aria-label="活动配置">
+          {sections.map(({ id, label, icon: Icon }, i) => (
+            <button
+              type="button"
+              id={`editor-tab-${id}`}
+              role="tab"
+              aria-controls={`editor-panel-${id}`}
+              aria-selected={section === id}
+              tabIndex={section === id ? 0 : -1}
+              key={id}
+              onClick={() => setSection(id)}
+              onKeyDown={(e) => {
+                let next = i;
+                if (e.key === "ArrowRight") next = (i + 1) % sections.length;
+                else if (e.key === "ArrowLeft")
+                  next = (i + sections.length - 1) % sections.length;
+                else if (e.key === "Home") next = 0;
+                else if (e.key === "End") next = sections.length - 1;
+                else return;
+                e.preventDefault();
+                setSection(sections[next].id);
+                document
+                  .getElementById(`editor-tab-${sections[next].id}`)
+                  ?.focus();
+              }}
+            >
+              <Icon size={17} />
+              {label}
+            </button>
+          ))}
+        </div>
+        {error && (
+          <div className="editor-error">
+            <ErrorBox message={error} />
+          </div>
+        )}
+        <div className="editor-panels">
+          <section
+            id="editor-panel-settings"
+            className="editor-panel editor-settings-panel"
+            role="tabpanel"
+            aria-labelledby="editor-tab-settings"
+            data-editor-section="settings"
+            hidden={section !== "settings"}
+          >
+            <div className="form-section-label">
+              <Ticket size={17} />
+              基本信息
+            </div>
+            <label>
+              活动名称
+              <input
+                required
+                maxLength={60}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="例如：冬日暖心好礼"
+              />
+            </label>
+            <label>
+              活动说明
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                maxLength={1000}
+                placeholder="向用户介绍活动内容和领奖方式"
+                rows={2}
+              />
+            </label>
+            <label>开奖方式</label>
+            <div className="mode-choices">
+              {(["instant", "scheduled"] as const).map((m) => (
+                <button
+                  type="button"
+                  key={m}
+                  className={mode === m ? "choice selected" : "choice"}
+                  onClick={() => setMode(m)}
+                  aria-pressed={mode === m}
+                >
+                  {m === "instant" ? (
+                    <Zap size={20} />
+                  ) : (
+                    <CalendarDays size={20} />
+                  )}
+                  <div>
+                    <strong>{modeNames[m]}</strong>
+                    <small>
+                      {m === "instant"
+                        ? "参与后立即获得抽奖结果"
+                        : "先报名，到指定时间统一抽取"}
+                    </small>
+                  </div>
+                  {mode === m && <Check size={16} />}
+                </button>
+              ))}
+            </div>
+            <div className="form-grid">
+              <label>
+                {mode === "scheduled" ? "报名开始时间" : "活动开始时间"}
                 <input
-                  aria-label={`奖品 ${i + 1} 库存`}
+                  type="datetime-local"
                   required
+                  value={start}
+                  onChange={(e) => setStart(e.target.value)}
+                />
+              </label>
+              <label>
+                {mode === "scheduled" ? "报名结束时间" : "活动结束时间"}
+                <input
+                  type="datetime-local"
+                  required
+                  value={end}
+                  onChange={(e) => setEnd(e.target.value)}
+                />
+              </label>
+            </div>
+            <p className="field-hint">
+              时间按当前设备时区输入（
+              {Intl.DateTimeFormat().resolvedOptions().timeZone}
+              ），列表统一显示北京时间。
+            </p>
+            {mode === "scheduled" ? (
+              <label>
+                统一开奖时间
+                <input
+                  type="datetime-local"
+                  required
+                  value={drawAt}
+                  onChange={(e) => setDrawAt(e.target.value)}
+                />
+              </label>
+            ) : (
+              <label>
+                每人可抽次数
+                <input
                   type="number"
                   min={1}
-                  max={mode === "scheduled" ? 100000 : 1000000000}
+                  max={100}
                   step={1}
-                  value={p.stock}
-                  onChange={(e) => changePrize(i, "stock", e.target.value)}
+                  required
+                  value={limit}
+                  onChange={(e) => setLimit(Number(e.target.value))}
                 />
-                {mode === "instant" && (
+              </label>
+            )}
+          </section>
+          <section
+            id="editor-panel-prizes"
+            className="editor-panel editor-settings-panel"
+            role="tabpanel"
+            aria-labelledby="editor-tab-prizes"
+            data-editor-section="prizes"
+            hidden={section !== "prizes"}
+          >
+            <div className="form-section-label prize-section">
+              <Gift size={17} />
+              奖品设置
+              <span>
+                {num(stock)} {mode === "scheduled" ? "个中奖名额" : "份奖品"}
+              </span>
+            </div>
+            <div className="prize-editor">
+              <div className={`prize-row header ${mode}`}>
+                <span>奖品名称</span>
+                <span>{mode === "scheduled" ? "中奖名额" : "库存"}</span>
+                {mode === "instant" && <span>权重</span>}
+                <span />
+              </div>
+              {prizes.map((p, i) => (
+                <div className="prize-item" key={p.id}>
+                  <PrizeCoverPreview
+                    key={p.image_url?.trim() || ""}
+                    url={p.image_url?.trim() || ""}
+                    name={p.name || `奖品 ${i + 1}`}
+                  />
+                  <div className={`prize-row ${mode}`}>
+                    <div className="prize-info-fields">
+                      <input
+                        aria-label={`奖品 ${i + 1} 名称`}
+                        required
+                        maxLength={60}
+                        placeholder={`奖品 ${i + 1}`}
+                        value={p.name}
+                        onChange={(e) => changePrize(i, "name", e.target.value)}
+                      />
+                      <input
+                        aria-label={`奖品 ${i + 1} 首图 URL`}
+                        type="url"
+                        pattern="https?://.+"
+                        maxLength={2048}
+                        placeholder="首图 URL（选填，HTTP / HTTPS）"
+                        value={p.image_url || ""}
+                        onChange={(e) =>
+                          changePrize(i, "image_url", e.target.value)
+                        }
+                      />
+                    </div>
+                    <label className="prize-number-field">
+                      <span>{mode === "scheduled" ? "中奖名额" : "库存"}</span>
+                      <input
+                        aria-label={`奖品 ${i + 1} 库存`}
+                        required
+                        type="number"
+                        min={1}
+                        max={mode === "scheduled" ? 100000 : 1000000000}
+                        step={1}
+                        value={p.stock}
+                        onChange={(e) =>
+                          changePrize(i, "stock", e.target.value)
+                        }
+                      />
+                    </label>
+                    {mode === "instant" && (
+                      <label className="prize-number-field">
+                        <span>权重</span>
+                        <input
+                          aria-label={`奖品 ${i + 1} 权重`}
+                          required
+                          type="number"
+                          min={0}
+                          max={1000000000}
+                          step={1}
+                          value={p.weight}
+                          onChange={(e) =>
+                            changePrize(i, "weight", e.target.value)
+                          }
+                        />
+                      </label>
+                    )}
+                    <IconButton
+                      type="button"
+                      label={`删除奖品 ${i + 1}`}
+                      disabled={prizes.length === 1}
+                      onClick={() =>
+                        setPrizes(prizes.filter((_, j) => j !== i))
+                      }
+                    >
+                      <Trash2 size={16} />
+                    </IconButton>
+                  </div>
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="text"
+                disabled={prizes.length >= 50}
+                onClick={() => setPrizes([...prizes, createPrizeRow(10, 1)])}
+              >
+                <Plus size={16} />
+                添加奖品
+              </Button>
+            </div>
+            {mode === "instant" ? (
+              <>
+                <label className="miss-field">
+                  未中奖权重
                   <input
-                    aria-label={`奖品 ${i + 1} 权重`}
                     required
                     type="number"
                     min={0}
                     max={1000000000}
                     step={1}
-                    value={p.weight}
-                    onChange={(e) => changePrize(i, "weight", e.target.value)}
+                    value={miss}
+                    onChange={(e) => setMiss(Number(e.target.value))}
                   />
-                )}
-                <IconButton
-                  type="button"
-                  label={`删除奖品 ${i + 1}`}
-                  disabled={prizes.length === 1}
-                  onClick={() => setPrizes(prizes.filter((_, j) => j !== i))}
-                >
-                  <Trash2 size={16} />
-                </IconButton>
-              </div>
-            ))}
-            <Button
-              type="button"
-              variant="text"
-              disabled={prizes.length >= 50}
-              onClick={() => setPrizes([...prizes, createPrizeRow(10, 1)])}
-            >
-              <Plus size={16} />
-              添加奖品
-            </Button>
-          </div>
-          {mode === "instant" ? (
-            <>
-              <label className="miss-field">
-                未中奖权重
-                <input
-                  required
-                  type="number"
-                  min={0}
-                  max={1000000000}
-                  step={1}
-                  value={miss}
-                  onChange={(e) => setMiss(Number(e.target.value))}
-                />
-              </label>
-              <div className="probability">
-                <span>概率预览</span>
-                <div className="probability-bar">
-                  {prizes.map((p, i) => (
-                    <span
-                      key={p.id}
-                      style={{
-                        width: `${total ? (p.weight / total) * 100 : 0}%`,
-                        background: [
-                          "#f07b61",
-                          "#51a994",
-                          "#8e9cdd",
-                          "#dab66c",
-                        ][i % 4],
-                      }}
-                    />
-                  ))}
-                </div>
-                <div className="probability-legend">
-                  {prizes.map((p, i) => (
-                    <span key={p.id}>
-                      <i
+                </label>
+                <div className="probability">
+                  <span>概率预览</span>
+                  <div className="probability-bar">
+                    {prizes.map((p, i) => (
+                      <span
+                        key={p.id}
                         style={{
+                          width: `${total ? (p.weight / total) * 100 : 0}%`,
                           background: [
                             "#f07b61",
                             "#51a994",
@@ -1166,42 +1468,116 @@ function CampaignEditor({
                           ][i % 4],
                         }}
                       />
-                      {p.name || `奖品 ${i + 1}`}{" "}
-                      {total ? ((p.weight / total) * 100).toFixed(2) : "0.00"}%
+                    ))}
+                  </div>
+                  <div className="probability-legend">
+                    {prizes.map((p, i) => (
+                      <span key={p.id}>
+                        <i
+                          style={{
+                            background: [
+                              "#f07b61",
+                              "#51a994",
+                              "#8e9cdd",
+                              "#dab66c",
+                            ][i % 4],
+                          }}
+                        />
+                        {p.name || `奖品 ${i + 1}`}{" "}
+                        {total ? ((p.weight / total) * 100).toFixed(2) : "0.00"}
+                        %
+                      </span>
+                    ))}
+                    <span>
+                      <i />
+                      未中奖{" "}
+                      {total ? ((miss / total) * 100).toFixed(2) : "0.00"}%
                     </span>
-                  ))}
-                  <span>
-                    <i />
-                    未中奖 {total ? ((miss / total) * 100).toFixed(2) : "0.00"}%
-                  </span>
+                  </div>
                 </div>
-              </div>
-              <p className="field-hint">
-                奖品售罄后，抽中该奖项计为未中奖，其他奖项概率保持不变。
+                <p className="field-hint">
+                  奖品售罄后，抽中该奖项计为未中奖，其他奖项概率保持不变。
+                </p>
+              </>
+            ) : (
+              <p className="info-note">
+                <CircleHelp size={17} />
+                每人报名一次；按奖品名额等概率抽取，每人最多中一个奖项。暂停活动不取消已报名用户的开奖。
               </p>
-            </>
-          ) : (
-            <p className="info-note">
-              <CircleHelp size={17} />
-              每人报名一次；按奖品名额等概率抽取，每人最多中一个奖项。暂停活动不取消已报名用户的开奖。
-            </p>
-          )}
-          {error && <ErrorBox message={error} />}
+            )}
+          </section>
+          <section
+            id="editor-panel-template"
+            className="editor-panel editor-template-panel"
+            role="tabpanel"
+            aria-labelledby="editor-tab-template"
+            data-editor-section="template"
+            hidden={section !== "template"}
+          >
+            <TemplateWorkspace
+              source={templateHTML}
+              onSource={setTemplateHTML}
+              onBlank={() => {
+                setPreviousTemplate(templateHTML);
+                setTemplateHTML(blankTemplate);
+                setError("");
+              }}
+              onDefault={() => void fillDefault()}
+              onUndo={() => {
+                if (previousTemplate !== null) {
+                  setTemplateHTML(previousTemplate);
+                  setPreviousTemplate(null);
+                }
+              }}
+              canUndo={previousTemplate !== null}
+              loading={templateBusy}
+              disabled={busy}
+              html={previewHTML}
+              revision={previewRevision}
+              previewStatus={previewStatus}
+              previewPending={previewPending}
+              previewError={previewError}
+              phase={previewPhase}
+              onPhase={setPreviewPhase}
+              result={previewResult}
+              onResult={setPreviewResult}
+              scheduled={mode === "scheduled"}
+            />
+          </section>
         </div>
-        <div className="modal-footer">
+        <div className="editor-footer">
           <span>
-            <ShieldCheck size={14} />
-            发布后规则将锁定
+            <ShieldCheck size={15} />
+            保存草稿后可编辑，发布后规则与页面将锁定。
           </span>
-          <Button type="button" onClick={onClose} disabled={busy}>
-            取消
-          </Button>
-          <Button variant="primary" type="submit" disabled={busy}>
-            {busy ? "正在保存…" : "保存为草稿"}
-          </Button>
+          <div>
+            {section !== "settings" && (
+              <Button
+                type="button"
+                onClick={() =>
+                  setSection(section === "template" ? "prizes" : "settings")
+                }
+              >
+                上一步
+              </Button>
+            )}
+            <Button type="button" onClick={onClose} disabled={busy}>
+              取消
+            </Button>
+            {section !== "template" && (
+              <Button
+                type="button"
+                onClick={() =>
+                  setSection(section === "settings" ? "prizes" : "template")
+                }
+              >
+                下一步
+              </Button>
+            )}
+          </div>
         </div>
       </form>
-    </Modal>
+    </section>
   );
 }
 function CampaignDetail({
@@ -1359,7 +1735,7 @@ function CampaignDetail({
             <strong>确认{labels[action]}？</strong>
             <p>
               {action === "publish"
-                ? "发布后奖品、概率和活动时间将锁定，不能再编辑。"
+                ? "发布时生成 H5 页面，奖品、概率、活动时间和模板将锁定，不能再编辑。"
                 : action === "pause"
                   ? "暂停后不再接收参与请求；定时活动的已报名用户仍按原计划开奖。"
                   : action === "close"
@@ -1395,6 +1771,20 @@ function CampaignDetail({
           >
             <ExternalLink size={16} />
             H5参与页
+          </Button>
+        )}
+        {c.state !== "draft" && (
+          <Button
+            onClick={() =>
+              window.open(
+                `/h5/campaigns/${c.id}?download=1`,
+                "_blank",
+                "noopener,noreferrer",
+              )
+            }
+          >
+            <Download size={16} />
+            下载 HTML
           </Button>
         )}
         <span className="spacer" />
@@ -1867,6 +2257,29 @@ function App() {
   const [campaignId, setCampaignId] = useState("");
   const [toast, setToast] = useState("");
   const [sidebar, setSidebar] = useState(false);
+  const [sidebarPreference, setSidebarPreference] = useState<boolean | null>(
+    () => {
+      try {
+        const saved = localStorage.getItem(
+          "shiguang-chatdraw-sidebar-collapsed",
+        );
+        return saved === "true" ? true : saved === "false" ? false : null;
+      } catch {
+        return null;
+      }
+    },
+  );
+  const sidebarCollapsed = sidebarPreference ?? !!editor;
+  function toggleSidebar() {
+    const next = !sidebarCollapsed;
+    setSidebarPreference(next);
+    try {
+      localStorage.setItem("shiguang-chatdraw-sidebar-collapsed", String(next));
+    } catch {
+      /* Still support toggling when browser storage is unavailable. */
+    }
+  }
+
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -1890,9 +2303,15 @@ function App() {
     toastTimer.current = setTimeout(() => setToast(""), 3500);
   }
   function navigate(n: Nav) {
+    setEditor(null);
     setNav(n);
     location.hash = n;
     setSidebar(false);
+  }
+  function startEditing(campaign: Campaign | "new") {
+    setNav("campaigns");
+    setSidebar(false);
+    setEditor(campaign);
   }
   function refresh() {
     setRevision((x) => x + 1);
@@ -1906,7 +2325,9 @@ function App() {
   }
   if (!authenticated) return <Login onLogin={() => setAuthenticated(true)} />;
   return (
-    <div className="app-shell">
+    <div
+      className={`app-shell ${editor ? "workspace-mode" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
+    >
       {sidebar && (
         <button
           className="sidebar-backdrop"
@@ -1914,25 +2335,38 @@ function App() {
           onClick={() => setSidebar(false)}
         />
       )}
-      <aside className={`sidebar ${sidebar ? "open" : ""}`}>
+      <aside
+        id="primary-sidebar"
+        className={`sidebar ${sidebar ? "open" : ""}`}
+      >
         <Brand />
-        <div className="workspace-selector">
-          <span className="workspace-avatar">拾</span>
-          <div>
-            <strong>拾光运营空间</strong>
-            <small>抽奖活动管理</small>
-          </div>
-        </div>
+        <IconButton
+          className="sidebar-toggle"
+          label={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
+          aria-expanded={!sidebarCollapsed}
+          aria-controls="primary-sidebar"
+          onClick={toggleSidebar}
+        >
+          {sidebarCollapsed ? (
+            <ChevronRight size={15} />
+          ) : (
+            <ChevronLeft size={15} />
+          )}
+        </IconButton>
         <span className="nav-caption">工作空间</span>
         <nav>
           {navigation.map((item) => (
             <button
               className={nav === item.id ? "nav-item selected" : "nav-item"}
               key={item.id}
+              aria-label={
+                item.id === "campaigns" ? `${item.label} 管理` : item.label
+              }
+              title={item.label}
               onClick={() => navigate(item.id)}
             >
               <item.icon size={19} />
-              {item.label}
+              <span className="nav-label">{item.label}</span>
               {item.id === "campaigns" && <span className="nav-tag">管理</span>}
             </button>
           ))}
@@ -1955,10 +2389,12 @@ function App() {
           </div>
           <button
             className={`nav-item ${nav === "settings" ? "selected" : ""}`}
+            aria-label="接入说明"
+            title="接入说明"
             onClick={() => navigate("settings")}
           >
             <Settings2 size={19} />
-            接入说明
+            <span className="nav-label">接入说明</span>
           </button>
           <div className="operator">
             <span className="operator-avatar">A</span>
@@ -2027,61 +2463,67 @@ function App() {
             <span className="top-avatar">A</span>
           </div>
         </header>
-        <main className="content">
-          {nav === "overview" && (
-            <OverviewPage
-              revision={revision}
-              onCreate={() => setEditor("new")}
-              onOpen={open}
-              onNavigate={navigate}
+        <main className={editor ? "content editor-content" : "content"}>
+          {editor ? (
+            <CampaignEditor
+              campaign={editor === "new" ? undefined : editor}
+              onClose={() => {
+                setEditor(null);
+                navigate("campaigns");
+              }}
+              onSaved={() => {
+                setEditor(null);
+                setDetail(null);
+                refresh();
+                notify("活动已保存为草稿");
+                navigate("campaigns");
+              }}
             />
-          )}{" "}
-          {nav === "campaigns" && (
-            <CampaignsPage
-              revision={revision}
-              onCreate={() => setEditor("new")}
-              onOpen={open}
-            />
-          )}{" "}
-          {nav === "records" && (
-            <RecordsPage
-              revision={revision}
-              campaignId={campaignId}
-              setCampaignId={setCampaignId}
-              onChanged={refresh}
-              notify={notify}
-            />
-          )}{" "}
-          {nav === "audits" && <AuditsPage revision={revision} />}{" "}
-          {nav === "settings" && <SettingsPage />}
-          <footer className="page-footer">
-            <span>拾光 ChatDraw</span>
-            <span>
-              认真对待每一份幸运。<span className="footer-divider">/</span>
-              时间均以北京时间展示
-            </span>
-          </footer>
+          ) : (
+            <>
+              {nav === "overview" && (
+                <OverviewPage
+                  revision={revision}
+                  onCreate={() => startEditing("new")}
+                  onOpen={open}
+                  onNavigate={navigate}
+                />
+              )}{" "}
+              {nav === "campaigns" && (
+                <CampaignsPage
+                  revision={revision}
+                  onCreate={() => startEditing("new")}
+                  onOpen={open}
+                />
+              )}{" "}
+              {nav === "records" && (
+                <RecordsPage
+                  revision={revision}
+                  campaignId={campaignId}
+                  setCampaignId={setCampaignId}
+                  onChanged={refresh}
+                  notify={notify}
+                />
+              )}{" "}
+              {nav === "audits" && <AuditsPage revision={revision} />}{" "}
+              {nav === "settings" && <SettingsPage />}
+              <footer className="page-footer">
+                <span>拾光 ChatDraw</span>
+                <span>
+                  认真对待每一份幸运。<span className="footer-divider">/</span>
+                  时间均以北京时间展示
+                </span>
+              </footer>
+            </>
+          )}
         </main>
       </div>
-      {editor && (
-        <CampaignEditor
-          campaign={editor === "new" ? undefined : editor}
-          onClose={() => setEditor(null)}
-          onSaved={() => {
-            setEditor(null);
-            setDetail(null);
-            refresh();
-            notify("活动已保存为草稿");
-            navigate("campaigns");
-          }}
-        />
-      )}
       {detail && (
         <CampaignDetail
           campaign={detail}
           onClose={() => setDetail(null)}
           onEdit={() => {
-            setEditor(detail);
+            startEditing(detail);
             setDetail(null);
           }}
           onChanged={() => {

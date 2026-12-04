@@ -19,11 +19,14 @@ test("create, edit, publish, draw, claim, pause and inspect audit records", asyn
   await page.getByRole("button", { name: "创建抽奖活动" }).click();
   await page.getByLabel("活动名称", { exact: true }).fill(name);
   await page.getByLabel("活动说明").fill("端到端验证：草稿、发布、抽奖与核销");
+  await page.getByRole("tab", { name: "奖品配置", exact: true }).click();
   await page.getByLabel("奖品 1 名称").fill("E2E 精选礼盒");
   await page.getByLabel("奖品 1 首图 URL").fill("https://example.com/gift.png");
   await page.getByLabel("奖品 1 库存").fill("20");
   await page.getByLabel("奖品 1 权重").fill("100");
   await page.getByLabel("未中奖权重").fill("0");
+  await expect(page.getByText("E2E 精选礼盒 100.00%")).toBeVisible();
+  await page.getByRole("tab", { name: "活动设置", exact: true }).click();
   // datetime-local uses the browser's timezone.
   const start = new Date(Date.now() - 3600000);
   await page
@@ -33,7 +36,10 @@ test("create, edit, publish, draw, claim, pause and inspect audit records", asyn
         .toISOString()
         .slice(0, 16),
     );
-  await expect(page.getByText("E2E 精选礼盒 100.00%")).toBeVisible();
+  await page.getByRole("tab", { name: "页面模板", exact: true }).click();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
+  await page.getByRole("button", { name: "填入默认模板", exact: true }).click();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(/data-campaign-name/);
   await page.getByRole("button", { name: "保存为草稿" }).click();
   await page.getByRole("button", { name, exact: false }).first().click();
   await page.getByRole("button", { name: "编辑草稿" }).click();
@@ -80,13 +86,11 @@ test("create, edit, publish, draw, claim, pause and inspect audit records", asyn
   await page.getByRole("button", { name: "确认", exact: true }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await page.getByRole("button", { name: "操作日志", exact: true }).click();
-  await expect(page.getByText("暂停活动", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("暂停活动", { exact: true }).first(),
+  ).toBeVisible();
   await page.getByRole("button", { name: "工作台概览", exact: true }).click();
   await expect(page.getByRole("heading", { name: "参与趋势" })).toBeVisible();
-  await page.screenshot({
-    path: "test-results/dashboard-desktop.png",
-    fullPage: true,
-  });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(
     await page.evaluate(
@@ -96,10 +100,6 @@ test("create, edit, publish, draw, claim, pause and inspect audit records", asyn
   await page.getByRole("button", { name: "打开导航" }).click();
   await page.getByRole("button", { name: "抽奖活动 管理" }).click();
   await expect(page.getByRole("heading", { name: "抽奖活动." })).toBeVisible();
-  await page.screenshot({
-    path: "test-results/campaigns-mobile.png",
-    fullPage: true,
-  });
   expect(errors).toEqual([]);
 });
 
@@ -115,6 +115,7 @@ test("scheduled editor exposes quota instead of misleading probabilities", async
     .click();
   await expect(page.getByLabel("统一开奖时间")).toBeVisible();
   await expect(page.getByLabel("未中奖权重")).toHaveCount(0);
+  await page.getByRole("tab", { name: "奖品配置", exact: true }).click();
   await expect(
     page.getByText("每人报名一次；按奖品名额等概率抽取", { exact: false }),
   ).toBeVisible();

@@ -13,6 +13,7 @@ export type Campaign = {
   id: string;
   name: string;
   description: string;
+  template_html?: string;
   mode: Mode;
   state: State;
   phase?: Phase;

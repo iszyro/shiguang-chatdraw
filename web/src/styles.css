@@ -256,41 +256,6 @@ small {
 .brand-mark > svg {
   transform: rotate(7deg);
 }
-.workspace-selector {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 13px 11px;
-  border: 1px solid #2d3748;
-  border-radius: 7px;
-  background: #1a2638;
-  margin-bottom: 30px;
-  font-size: 0.8rem;
-}
-.workspace-selector > div {
-  flex: 1;
-}
-.workspace-selector strong {
-  color: #dce2ec;
-  font-size: 0.8rem;
-  font-weight: 500;
-}
-.workspace-selector small {
-  display: block;
-  font-size: 0.65rem;
-  color: #738299;
-  margin-top: 4px;
-}
-.workspace-avatar {
-  width: 29px;
-  height: 29px;
-  border-radius: 6px;
-  background: #344157;
-  color: #e3c0a8;
-  display: grid;
-  place-items: center;
-  font-size: 0.9rem;
-}
 .nav-caption {
   font-size: 0.68rem;
   color: #69788d;
@@ -2102,8 +2067,7 @@ th .muted {
 .badge,
 .date-cell,
 th,
-td,
-.workspace-selector strong {
+td {
   font-size: 0.875rem;
 }
 .stat-sub,
@@ -2214,4 +2178,72 @@ td,
   flex-shrink: 0;
   border-radius: 8px;
   object-fit: cover;
+}
+
+.sidebar .sidebar-toggle {
+  position: absolute;
+  top: 36px;
+  right: -14px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid #3b4b63;
+  border-radius: 50%;
+  background: #1b293d;
+  color: #ced8e6;
+  box-shadow: 0 2px 5px #101c2d22;
+}
+.sidebar .sidebar-toggle:hover {
+  background: #304159;
+  color: #fff;
+}
+@media (min-width: 761px) {
+  .sidebar-collapsed .main-shell {
+    margin-left: 76px;
+  }
+  .sidebar-collapsed .sidebar {
+    width: 76px;
+    padding: 22px 10px 0;
+  }
+  .sidebar-collapsed .sidebar .brand {
+    margin: 0 auto 28px;
+  }
+  .sidebar-collapsed
+    .sidebar
+    :is(
+      .brand > div,
+      .nav-caption,
+      .nav-tag,
+      .sidebar-help,
+      .operator > div,
+      .nav-label
+    ) {
+    display: none;
+  }
+  .sidebar-collapsed .sidebar nav {
+    gap: 10px;
+  }
+  .sidebar-collapsed .sidebar .nav-item {
+    justify-content: center;
+    gap: 0;
+    padding: 12px 2px;
+    min-height: 48px;
+    border-radius: 10px;
+  }
+  .sidebar-collapsed .sidebar .operator {
+    flex-direction: column;
+    padding: 18px 0;
+  }
+  .sidebar-collapsed .sidebar .sidebar-bottom {
+    padding-top: 20px;
+  }
+}
+@media (max-width: 760px) {
+  .sidebar .sidebar-toggle {
+    display: none;
+  }
 }
