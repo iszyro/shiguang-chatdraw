@@ -7,3 +7,118 @@
 项目包含运营管理台和移动 H5：管理台用来创建活动、配置奖品、查看参与记录和核销奖品；H5 用来登录、抽奖或报名、查看结果。
 
 后端使用 Go + PostgreSQL，管理端使用 React。支持即时抽奖和定时开奖，并处理库存、参与次数限制和重复请求。
+
+## 运行
+
+### Docker Compose
+
+需要安装 Docker 和 Docker Compose 插件。应用、前端构建和 PostgreSQL 均在容器中运行。
+
+```sh
+cp .env.example .env
+# 编辑 .env，设置 POSTGRES_PASSWORD 和 ADMIN_API_KEY
+# 本地体验保留 AUTH_DEV_LOGIN=true；使用微信登录时配置 WECHAT_APP_ID、WECHAT_APP_SECRET
+# 已有 .env 时，请补充 POSTGRES_PASSWORD
+docker compose up --build -d
+```
+
+- 管理端：<http://localhost:8080/>，输入 `.env` 中的 `ADMIN_API_KEY`。
+- H5：<http://localhost:8080/h5>。
+
+启动时自动创建或升级数据表。容器内通过 `postgres:5432` 连接数据库，无需配置 `DATABASE_URL`；宿主机访问数据库使用 `127.0.0.1:55432`。此方式的应用端口固定映射至宿主机 `127.0.0.1:8080`，不使用 `.env` 中的 `HTTP_ADDR`。
+
+```sh
+docker compose logs -f app  # 查看应用日志
+docker compose down         # 停止服务，保留数据库卷
+```
+
+修改代码后重新执行 `docker compose up --build -d`；修改环境变量后执行 `docker compose up -d`。
+
+### Bash
+
+需要 Go 1.25+、Node.js 22.12+、Make 和 PostgreSQL 17+。先在 PostgreSQL 创建数据库和有建表权限的账号，然后配置连接：
+
+```sh
+cp .env.example .env
+# 编辑 DATABASE_URL、ADMIN_API_KEY
+# 本地体验保留 AUTH_DEV_LOGIN=true；使用微信登录时配置 WECHAT_APP_ID、WECHAT_APP_SECRET
+npm --prefix web ci
+make dev-api
+```
+
+`make dev-api` 会读取 `.env`，后端默认监听 28080，启动时自动创建或升级数据表。另一终端执行：
+
+```sh
+make dev-web
+```
+
+- 管理端：<http://localhost:5173/>，输入 `.env` 中的 `ADMIN_API_KEY`。
+- H5：<http://localhost:5173/h5>。
+
+手机可通过局域网 IP 访问。构建静态资源后，也可仅启动 Go 服务，同时提供管理端与 H5：
+
+```sh
+npm --prefix web run build
+make dev-api
+```
+
+此时管理端地址为 `http://服务器IP:28080/`，H5 地址为 `http://服务器IP:28080/h5`。修改 Go 代码或环境变量后需重启后端。
+
+两种方式的活动分享路径均为 `/h5/campaigns/活动UUID`，管理端活动详情提供「H5参与页」入口。
+
+## 使用
+
+在管理端创建活动、配置奖品并发布。即时活动按奖品和未中奖权重抽样，售罄奖项不重新分配概率。定时活动每人报名一次，到开奖时间自动分配名额。活动规则发布后锁定。
+
+H5 使用微信登录或开发体验登录建立的会话参与。每次参与携带唯一 `Idempotency-Key`，响应丢失时使用原键重试。接口说明见 [API](docs/api.md)。
+
+## 配置
+
+| 环境变量 | 说明 |
+| --- | --- |
+| DATABASE_URL | PostgreSQL 连接，部署时按环境配置 TLS |
+| ADMIN_API_KEY | 管理 API 密钥，至少 24 字节 |
+| HTTP_ADDR | 默认 `:28080` |
+| DB_MAX_CONNS | 默认 32，范围 2～200 |
+| WEB_DIR | 默认 `web/dist` |
+| AUTH_DEV_LOGIN | 是否启用开发体验登录，程序默认关闭，示例配置为本地体验开启 |
+| WECHAT_APP_ID / WECHAT_APP_SECRET | 微信登录配置，必须同时设置 |
+| POSTGRES_PASSWORD | Docker Compose 数据库密码，必须设置 |
+| POSTGRES_USER / POSTGRES_DB | Docker Compose 数据库账号和库名，均默认 `shiguang_chatdraw` |
+
+独立执行迁移：`make migrate`。`/healthz` 检查进程，`/readyz` 检查数据库。生产环境使用 HTTPS。反向代理应保留原始 `Host`；本机终止 HTTPS 的代理需覆盖设置 `X-Forwarded-Proto: https`。
+
+当前为上线前整理后的初始结构，文件统一为 `internal/infrastructure/postgres/migrations/001_init.sql`，包含身份认证、活动、库存、参与记录、审计和开奖重试字段。首次启动使用空数据库；后续启动通过 `schema_migrations` 跳过已执行的初始化。旧开发库使用过此前的迁移时，请新建空库并更新连接配置。
+
+## 测试与压测
+
+```sh
+go test ./...
+TEST_DATABASE_URL='postgres://账号:密码@localhost:5432/shiguang_chatdraw?sslmode=disable' make test-integration
+npm --prefix web run build
+```
+
+数据库集成测试使用独立临时 schema，结束后清理；账号需要创建 schema 权限。未提供测试连接时跳过数据库用例，竞态检查需要 C 编译器。
+
+```sh
+cd web
+npx playwright install chromium
+ADMIN_API_KEY='你的管理密钥' npm run test:e2e
+```
+
+浏览器测试默认连接 `http://127.0.0.1:28080`，可用 `E2E_BASE_URL` 修改。管理端测试会创建带 E2E 标记的活动及记录。
+
+```sh
+go run ./cmd/loadtest -url http://127.0.0.1:28080 \
+  -campaign '活动UUID' -mode scheduled -requests 100000 \
+  -concurrency 1500 -report /tmp/shiguang-chatdraw-load-report.json
+```
+
+压测和 `make demo` 需要在测试环境开启 `AUTH_DEV_LOGIN=true`，通过开发登录建立用户会话。正式环境请关闭。压测产生真实参与记录，可能消耗库存。即时抽奖使用 `-mode instant`。可选 `make demo` 创建演示活动和参与记录，每次执行会新建数据。
+
+## 维护文档
+
+- [接口说明](docs/api.md)
+- [DDD 分层、并发算法与事务边界](docs/architecture.md)
+
+当前未包含自动发货、图片上传、多租户及细粒度管理员角色。
