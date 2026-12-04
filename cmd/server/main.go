@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -29,22 +28,20 @@ func run() error {
 	migrate := flag.Bool("migrate", false, "apply migrations before serving")
 	migrateOnly := flag.Bool("migrate-only", false, "apply migrations and exit")
 	flag.Parse()
+	var cfg config
+	var err error
+	if *migrateOnly {
+		cfg.Database, err = loadDatabaseConfig()
+	} else {
+		cfg, err = loadConfig()
+	}
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		return errors.New("DATABASE_URL is required")
-	}
-	maxConns := int32(32)
-	if raw := os.Getenv("DB_MAX_CONNS"); raw != "" {
-		n, e := strconv.Atoi(raw)
-		if e != nil || n < 2 || n > 200 {
-			return errors.New("DB_MAX_CONNS must be 2..200")
-		}
-		maxConns = int32(n)
-	}
 	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
-	store, err := postgres.Open(startup, url, maxConns)
+	store, err := postgres.Open(startup, cfg.Database.DatabaseURL, cfg.Database.DBMaxConns)
 	cancel()
 	if err != nil {
 		return err
@@ -58,20 +55,13 @@ func run() error {
 	if *migrateOnly {
 		return nil
 	}
-	key := os.Getenv("ADMIN_API_KEY")
-	if len(key) < 24 {
-		return errors.New("ADMIN_API_KEY must contain at least 24 bytes")
-	}
-	authConfig, err := httpapi.ConfigFromEnvironment(os.Getenv)
-	if err != nil {
-		return err
-	}
+	authConfig := httpapi.AuthConfig(cfg.Auth)
 	auth, err := httpapi.NewAuth(store, wechat.NewClient(authConfig.AppID, authConfig.AppSecret), authConfig)
 	if err != nil {
 		return err
 	}
 	service := application.Service{Store: store}
-	api := httpapi.NewWithAuth(service, key, auth)
+	api := httpapi.NewWithAuth(service, cfg.AdminAPIKey, auth)
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -87,16 +77,8 @@ func run() error {
 		}
 		w.Write([]byte("ok"))
 	})
-	webDir := os.Getenv("WEB_DIR")
-	if webDir == "" {
-		webDir = "web/dist"
-	}
-	mux.Handle("/", webui.New(webDir))
-	addr := os.Getenv("HTTP_ADDR")
-	if addr == "" {
-		addr = ":28080"
-	}
-	server := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	mux.Handle("/", webui.New(cfg.WebDir))
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
@@ -130,7 +112,7 @@ func run() error {
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
-	slog.Info("shiguang-chatdraw server listening", "address", addr)
+	slog.Info("shiguang-chatdraw server listening", "address", cfg.HTTPAddr)
 	err = server.ListenAndServe()
 	stop()
 	<-workerDone
