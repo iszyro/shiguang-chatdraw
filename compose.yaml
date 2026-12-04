@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shiguang_chatdraw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-shiguang_chatdraw}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - shiguang-chatdraw-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  app:
+    build:
+      context: .
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-shiguang_chatdraw}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-shiguang_chatdraw}?sslmode=disable
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?Set ADMIN_API_KEY in .env}
+      HTTP_ADDR: :8080
+      DB_MAX_CONNS: ${DB_MAX_CONNS:-32}
+      AUTH_DEV_LOGIN: ${AUTH_DEV_LOGIN:-false}
+      WECHAT_APP_ID: ${WECHAT_APP_ID:-}
+      WECHAT_APP_SECRET: ${WECHAT_APP_SECRET:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+volumes:
+  shiguang-chatdraw-postgres:
