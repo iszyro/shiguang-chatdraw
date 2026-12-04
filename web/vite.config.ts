@@ -1,5 +1,7 @@
 import { defineConfig } from "vite";
 export default defineConfig({
+  // Generated campaign pages share this directory and must survive frontend builds.
+  build: { emptyOutDir: false },
   server: {
     proxy: {
       "/api": {

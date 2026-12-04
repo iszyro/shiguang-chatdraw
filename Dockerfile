@@ -17,7 +17,8 @@ FROM alpine:3.22
 RUN addgroup -S shiguang-chatdraw && adduser -S shiguang-chatdraw -G shiguang-chatdraw && apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=api /shiguang-chatdraw /app/shiguang-chatdraw
-COPY --from=web /src/web/dist /app/web/dist
+COPY --from=web --chown=shiguang-chatdraw:shiguang-chatdraw /src/web/dist /app/web/dist
+RUN mkdir -p /app/web/dist/h5/campaigns && chown shiguang-chatdraw:shiguang-chatdraw /app/web/dist/h5/campaigns
 USER shiguang-chatdraw
 EXPOSE 8080
 ENTRYPOINT ["/app/shiguang-chatdraw"]
