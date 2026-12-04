@@ -110,7 +110,7 @@ func TestHTTPAuthenticationIdempotencyAndPrivacy(t *testing.T) {
 			t.Fatalf("query %s: %d", endpoint, code)
 		}
 	}
-	if e := s.Transition(context.Background(), c.ID, "pause", "test"); e != nil {
+	if e := (application.Service{Store: s}).Transition(context.Background(), c.ID, "pause", "test"); e != nil {
 		t.Fatal(e)
 	}
 	if code, _ := call("POST", path, "new-user", "key", "", nil); code != 409 {

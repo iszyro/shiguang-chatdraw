@@ -4,8 +4,8 @@
 
 - `internal/domain/draw`：聚合根 Campaign、奖项与参与记录、状态机、参与窗口、权重算法、等概率蓄水池抽样。仅依赖标准库。
 - `internal/domain/identity`：用户、外部身份与会话模型，独立于抽奖领域。
-- `internal/application`：用例入口、输入校验和 Store 事务端口、查询 DTO。Store 的方法表达一次完整业务事务，不暴露 SQL 或数据库事务对象。
-- `internal/infrastructure/postgres`：事务端口实现、仓储持久化、库存分桶、分布式协调、查询投影。业务规则调用领域对象执行。
+- `internal/application`：用例编排、输入校验、状态机调用、幂等重放顺序、抽奖与奖项分配、核销、审计决策和查询 DTO。定义 Store 与 Transaction 端口，使用事务回调组合仓储操作，不依赖 pgx 或 SQL。
+- `internal/infrastructure/postgres`：事务端口实现、仓储持久化、库存分桶、行锁与 advisory lock、到期任务领取、失败保存点与重试退避、查询投影。提供事务内的读写操作，不编排抽奖业务。
 - `internal/transport/httpapi`：会话认证、管理员鉴权、HTTP 校验、错误映射、请求超时。
 - `cmd/server`：依赖组装、迁移、任务循环和服务生命周期。
 - `internal/transport/webui`：管理端与 H5 静态路由及内容安全策略。
@@ -40,6 +40,8 @@
 Campaign 为规则聚合根，奖项定义作为该聚合的一部分存入 JSONB，时间、状态等检索字段有关系型投影。配置仅在草稿中可编辑；发布时初始化奖项的 64 个库存桶。库存和用户参与额度不写回活动大对象，避免每次抽奖争用活动更新锁。
 
 库存、参与额度与参与结果是独立实体；跨实体的不变量在单个 PostgreSQL 事务中保障。不会以 Redis 缓存、进程内互斥锁或异步队列作为库存真相。
+
+HTTP 与后台 worker 均通过应用层用例执行业务。应用层在 `Store.Transaction` 回调中读取并锁定活动、调用领域规则、写入记录和审计；repo 仅在回调成功后提交，出错则回滚。定时任务由 repo 锁定到期活动，在同一事务中调用应用层开奖回调；失败保存点与退避持久化仍由 repo 实现。查询投影的阶段与草稿库存展示由应用层补全；用于分页过滤的阶段 SQL 仍在 repo 中执行。
 
 ## 即时开奖事务
 

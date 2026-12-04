@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -49,31 +50,178 @@ type Audit struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Store is the application's unit-of-work port. Implementations must commit
-// participation, quota, inventory and result atomically, including idempotency.
+// Store supplies reads and atomic units of work. Business decisions belong to Service;
+// adapters implement locking, persistence and rollback behind Transaction.
 type Store interface {
-	SaveCampaign(context.Context, draw.Campaign, string, bool) (draw.Campaign, error)
+	Transaction(context.Context, func(Transaction) error) error
+	SettleDue(context.Context, func(Transaction, draw.Campaign) error) (bool, error)
 	GetCampaign(context.Context, string) (CampaignView, error)
 	Campaigns(context.Context, Filter) (Page[CampaignView], error)
-	Transition(context.Context, string, string, string) error
-	Participate(context.Context, string, string, string, draw.Mode) (draw.Record, error)
 	Records(context.Context, Filter, string) (Page[draw.Record], error)
-	Claim(context.Context, string, string) error
 	Overview(context.Context) (Overview, error)
 	Audits(context.Context, Filter) (Page[Audit], error)
-	SettleDue(context.Context) (bool, error)
 }
+
+// Transaction operations share one commit. Campaign locks serialize configuration
+// changes with participation; LockParticipant serializes quota and replay checks.
+type Transaction interface {
+	Now(context.Context) (time.Time, error)
+	Campaign(context.Context, string, bool) (draw.Campaign, error)
+	SaveCampaign(context.Context, draw.Campaign, bool) error
+	SetState(context.Context, string, draw.State) error
+	InitInventory(context.Context, draw.Campaign) error
+	Audit(context.Context, string, string, string) error
+	LockParticipant(context.Context, string, string) error
+	FindParticipation(context.Context, string, string, string) (draw.Record, error)
+	UseQuota(context.Context, string, string, int) error
+	TakeStock(context.Context, string) (bool, error)
+	InsertRecord(context.Context, draw.Record) error
+	Record(context.Context, string) (draw.Record, error)
+	MarkClaimed(context.Context, string) error
+	PendingRecords(context.Context, string, func(string) error) error
+	LosePending(context.Context, string) error
+	Award(context.Context, []string, draw.Prize) error
+	SetStock(context.Context, string, int64) error
+	CompleteSettlement(context.Context, string) error
+}
+
 type Service struct{ Store Store }
 
 func (s Service) Save(ctx context.Context, c draw.Campaign, actor string, update bool) (draw.Campaign, error) {
 	if err := c.Validate(); err != nil {
 		return c, err
 	}
-	return s.Store.SaveCampaign(ctx, c, actor, update)
+	err := s.Store.Transaction(ctx, func(tx Transaction) error {
+		if update {
+			old, err := tx.Campaign(ctx, c.ID, true)
+			if err != nil {
+				return err
+			}
+			if old.State != draw.Draft {
+				return draw.ErrState
+			}
+			c.CreatedAt = old.CreatedAt
+		} else {
+			c.ID = newID()
+			c.CreatedAt = time.Now().UTC()
+		}
+		c.State = draw.Draft
+		c.Prizes = append([]draw.Prize(nil), c.Prizes...)
+		for i := range c.Prizes {
+			c.Prizes[i].ID = newID()
+		}
+		if err := tx.SaveCampaign(ctx, c, update); err != nil {
+			return err
+		}
+		action := "campaign.create"
+		if update {
+			action = "campaign.update"
+		}
+		return tx.Audit(ctx, actor, action, c.ID)
+	})
+	return c, err
 }
-func (s Service) Participate(ctx context.Context, id, user, key string, mode draw.Mode) (draw.Record, error) {
+
+func (s Service) Transition(ctx context.Context, id, action, actor string) error {
+	return s.Store.Transaction(ctx, func(tx Transaction) error {
+		c, err := tx.Campaign(ctx, id, true)
+		if err != nil {
+			return err
+		}
+		now, err := tx.Now(ctx)
+		if err != nil {
+			return err
+		}
+		if err = c.Transition(action, now); err != nil {
+			return err
+		}
+		if action == "publish" {
+			if err = tx.InitInventory(ctx, c); err != nil {
+				return err
+			}
+		}
+		if err = tx.SetState(ctx, id, c.State); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, actor, "campaign."+action, id)
+	})
+}
+
+func (s Service) Participate(ctx context.Context, id, user, key string, mode draw.Mode) (r draw.Record, err error) {
 	if strings.TrimSpace(user) == "" || len(user) > 128 || strings.TrimSpace(key) == "" || len(key) > 128 {
-		return draw.Record{}, fmt.Errorf("%w: 用户 ID 和 Idempotency-Key 必填且不超过 128 字节", draw.ErrInvalid)
+		return r, fmt.Errorf("%w: 用户 ID 和 Idempotency-Key 必填且不超过 128 字节", draw.ErrInvalid)
 	}
-	return s.Store.Participate(ctx, id, user, key, mode)
+	id = strings.ToLower(id)
+	err = s.Store.Transaction(ctx, func(tx Transaction) error {
+		if e := tx.LockParticipant(ctx, id, user); e != nil {
+			return e
+		}
+		c, e := tx.Campaign(ctx, id, false)
+		if e != nil {
+			return e
+		}
+		if c.Mode != mode {
+			return draw.ErrInvalid
+		}
+		r, e = tx.FindParticipation(ctx, id, user, key)
+		if e == nil {
+			return nil
+		}
+		if !errors.Is(e, draw.ErrNotFound) {
+			return e
+		}
+		now, e := tx.Now(ctx)
+		if e != nil {
+			return e
+		}
+		if e = c.CanParticipate(now, mode); e != nil {
+			return e
+		}
+		if e = tx.UseQuota(ctx, id, user, c.PerUserLimit); e != nil {
+			return e
+		}
+		r = draw.Record{ID: newID(), CampaignID: id, CampaignName: c.Name, UserID: user, IdempotencyKey: key, Status: "pending", CreatedAt: now}
+		if mode == draw.Instant {
+			r.Status, r.DecidedAt = "lost", &now
+			sampler, e := samplerFor(c)
+			if e != nil {
+				return e
+			}
+			index, e := sampler.Pick(draw.SecureRandom)
+			if e != nil {
+				return e
+			}
+			if index >= 0 {
+				p := c.Prizes[index]
+				ok, e := tx.TakeStock(ctx, p.ID)
+				if e != nil {
+					return e
+				}
+				if ok {
+					r.Status, r.PrizeID, r.PrizeName = "won", &p.ID, &p.Name
+				}
+			}
+		}
+		return tx.InsertRecord(ctx, r)
+	})
+	return r, err
+}
+
+func (s Service) Claim(ctx context.Context, id, actor string) error {
+	return s.Store.Transaction(ctx, func(tx Transaction) error {
+		r, err := tx.Record(ctx, id)
+		if err != nil {
+			return err
+		}
+		if r.Status != "won" {
+			return draw.ErrState
+		}
+		if r.ClaimedAt != nil {
+			return nil
+		}
+		if err = tx.MarkClaimed(ctx, id); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, actor, "record.claim", id)
+	})
 }

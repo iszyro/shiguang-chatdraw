@@ -59,11 +59,11 @@ func newCampaign(t *testing.T, s *Store, mode draw.Mode, stock int64, limit int)
 	t.Helper()
 	now := time.Now()
 	drawAt := now.Add(2 * time.Hour)
-	c, e := s.SaveCampaign(context.Background(), draw.Campaign{Name: "并发验证", Description: "真实 PostgreSQL", Mode: mode, StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour), DrawAt: &drawAt, PerUserLimit: limit, Prizes: []draw.Prize{{Name: "一等奖", Stock: stock, Weight: 1}}}, "test", false)
+	c, e := (application.Service{Store: s}).Save(context.Background(), draw.Campaign{Name: "并发验证", Description: "真实 PostgreSQL", Mode: mode, StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour), DrawAt: &drawAt, PerUserLimit: limit, Prizes: []draw.Prize{{Name: "一等奖", Stock: stock, Weight: 1}}}, "test", false)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = s.Transition(context.Background(), c.ID, "publish", "test"); e != nil {
+	if e = (application.Service{Store: s}).Transition(context.Background(), c.ID, "publish", "test"); e != nil {
 		t.Fatal(e)
 	}
 	return c
@@ -72,7 +72,7 @@ func participate(s *Store, c draw.Campaign, user, key string) (draw.Record, erro
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	for attempt := 0; attempt < 100; attempt++ {
-		r, e := s.Participate(ctx, c.ID, user, key, c.Mode)
+		r, e := (application.Service{Store: s}).Participate(ctx, c.ID, user, key, c.Mode)
 		if !errors.Is(e, draw.ErrBusy) {
 			return r, e
 		}
@@ -103,7 +103,7 @@ func TestConcurrentDrawNoOversell(t *testing.T) {
 	if wins.Load() != 75 {
 		t.Fatalf("winners=%d want75", wins.Load())
 	}
-	v, e := s.GetCampaign(context.Background(), c.ID)
+	v, e := (application.Service{Store: s}).GetCampaign(context.Background(), c.ID)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -160,14 +160,14 @@ func TestConcurrentIdempotencyAndQuota(t *testing.T) {
 	if success.Load() != 2 {
 		t.Fatalf("extra draws=%d want2", success.Load())
 	}
-	if e := s.Transition(context.Background(), c.ID, "close", "test"); e != nil {
+	if e := (application.Service{Store: s}).Transition(context.Background(), c.ID, "close", "test"); e != nil {
 		t.Fatal(e)
 	}
 	r, e := participate(s, c, "same-user", "same-key")
 	if e != nil || r.ID != first {
 		t.Fatalf("retry after close: %v %+v", e, r)
 	}
-	v, e := s.GetCampaign(context.Background(), c.ID)
+	v, e := (application.Service{Store: s}).GetCampaign(context.Background(), c.ID)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -187,7 +187,7 @@ func TestLockedStockRollsBackQuota(t *testing.T) {
 	if _, e = lock.Exec(ctx, "UPDATE inventory SET remaining=remaining WHERE campaign_id=$1", c.ID); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Participate(ctx, c.ID, "locked-user", "retry", c.Mode); !errors.Is(e, draw.ErrBusy) {
+	if _, e = (application.Service{Store: s}).Participate(ctx, c.ID, "locked-user", "retry", c.Mode); !errors.Is(e, draw.ErrBusy) {
 		t.Fatalf("want busy instead of false miss: %v", e)
 	}
 	var count int
@@ -222,7 +222,7 @@ func TestScheduledConcurrentWorkersAndClaims(t *testing.T) {
 			t.Fatalf("entry: %+v %v", r, e)
 		}
 	}
-	if e := s.Transition(context.Background(), c.ID, "pause", "test"); e != nil {
+	if e := (application.Service{Store: s}).Transition(context.Background(), c.ID, "pause", "test"); e != nil {
 		t.Fatal(e)
 	}
 	forceDue(t, s, c)
@@ -230,7 +230,7 @@ func TestScheduledConcurrentWorkersAndClaims(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			settled, e := s.SettleDue(context.Background())
+			settled, e := (application.Service{Store: s}).SettleDue(context.Background())
 			if e != nil {
 				t.Error(e)
 			}
@@ -243,7 +243,7 @@ func TestScheduledConcurrentWorkersAndClaims(t *testing.T) {
 	if jobs.Load() != 1 {
 		t.Fatalf("settled %d times", jobs.Load())
 	}
-	v, e := s.GetCampaign(context.Background(), c.ID)
+	v, e := (application.Service{Store: s}).GetCampaign(context.Background(), c.ID)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -263,7 +263,7 @@ func TestScheduledConcurrentWorkersAndClaims(t *testing.T) {
 	id := page.Items[0].ID
 	for range 16 {
 		wg.Go(func() {
-			if e := s.Claim(context.Background(), id, "operator"); e != nil {
+			if e := (application.Service{Store: s}).Claim(context.Background(), id, "operator"); e != nil {
 				t.Error(e)
 			}
 		})
@@ -302,7 +302,7 @@ func TestSettlementRollbackAndRecovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	_, e = s.SettleDue(ctx)
+	_, e = (application.Service{Store: s}).SettleDue(ctx)
 	cancel()
 	if e == nil {
 		t.Fatal("expected canceled settlement")
@@ -326,7 +326,7 @@ func TestSettlementRollbackAndRecovery(t *testing.T) {
 	// releasing its locks. The real worker retries skipped tasks on its next tick.
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		ok, e := s.SettleDue(context.Background())
+		ok, e := (application.Service{Store: s}).SettleDue(context.Background())
 		if e != nil {
 			t.Fatalf("recovery: %v", e)
 		}
@@ -338,7 +338,7 @@ func TestSettlementRollbackAndRecovery(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	v, e := s.GetCampaign(context.Background(), c.ID)
+	v, e := (application.Service{Store: s}).GetCampaign(context.Background(), c.ID)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -368,7 +368,7 @@ func TestSettlementFailureDoesNotStarveLaterCampaigns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SettleDue(ctx); err == nil {
+	if _, err = (application.Service{Store: s}).SettleDue(ctx); err == nil {
 		t.Fatal("expected injected failure")
 	}
 	var failures int
@@ -382,24 +382,24 @@ func TestSettlementFailureDoesNotStarveLaterCampaigns(t *testing.T) {
 	}
 	// Use another Store to ensure backoff is shared across replicas/restarts.
 	other := &Store{Pool: s.Pool}
-	if ok, err := other.SettleDue(ctx); err != nil || !ok {
+	if ok, err := (application.Service{Store: other}).SettleDue(ctx); err != nil || !ok {
 		t.Fatalf("failed campaign blocked the next campaign: worked=%v err=%v", ok, err)
 	}
-	v, err := s.GetCampaign(ctx, healthy.ID)
+	v, err := (application.Service{Store: s}).GetCampaign(ctx, healthy.ID)
 	if err != nil || v.State != draw.Completed || v.Winners != 1 {
 		t.Fatalf("later campaign was not settled: %+v %v", v, err)
 	}
-	v, err = s.GetCampaign(ctx, broken.ID)
+	v, err = (application.Service{Store: s}).GetCampaign(ctx, broken.ID)
 	if err != nil || v.State != draw.Active || v.Winners != 0 || v.Remaining != 1 {
 		t.Fatalf("failed attempt partially committed: %+v %v", v, err)
 	}
-	if ok, err := other.SettleDue(ctx); err != nil || ok {
+	if ok, err := (application.Service{Store: other}).SettleDue(ctx); err != nil || ok {
 		t.Fatalf("retried before backoff elapsed: worked=%v err=%v", ok, err)
 	}
 	if _, err = s.Pool.Exec(ctx, `UPDATE campaigns SET settlement_retry_at=clock_timestamp() WHERE id=$1`, broken.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = other.SettleDue(ctx); err == nil {
+	if _, err = (application.Service{Store: other}).SettleDue(ctx); err == nil {
 		t.Fatal("expected second injected failure")
 	}
 	var retryDelay float64
@@ -412,7 +412,7 @@ func TestSettlementFailureDoesNotStarveLaterCampaigns(t *testing.T) {
 	if _, err = s.Pool.Exec(ctx, `UPDATE campaigns SET settlement_failures=6,settlement_retry_at=clock_timestamp() WHERE id=$1`, broken.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = other.SettleDue(ctx); err == nil {
+	if _, err = (application.Service{Store: other}).SettleDue(ctx); err == nil {
 		t.Fatal("expected capped retry to fail")
 	}
 	if err = s.Pool.QueryRow(ctx, `SELECT extract(epoch FROM settlement_retry_at-clock_timestamp()) FROM campaigns WHERE id=$1`, broken.ID).Scan(&retryDelay); err != nil || retryDelay < 298 || retryDelay > 301 {
@@ -421,7 +421,7 @@ func TestSettlementFailureDoesNotStarveLaterCampaigns(t *testing.T) {
 	if _, err = s.Pool.Exec(ctx, `DROP TRIGGER fail_settlement ON records; UPDATE campaigns SET settlement_retry_at=clock_timestamp()`); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := other.SettleDue(ctx); err != nil || !ok {
+	if ok, err := (application.Service{Store: other}).SettleDue(ctx); err != nil || !ok {
 		t.Fatalf("recovery failed: worked=%v err=%v", ok, err)
 	}
 	var cleared bool
@@ -436,19 +436,19 @@ func TestImmutablePublishedRulesAndDraftVisibility(t *testing.T) {
 	s := testStore(t)
 	c := newCampaign(t, s, draw.Instant, 5, 1)
 	c.Prizes[0].Weight = 999
-	if _, e := s.SaveCampaign(context.Background(), c, "test", true); !errors.Is(e, draw.ErrState) {
+	if _, e := (application.Service{Store: s}).Save(context.Background(), c, "test", true); !errors.Is(e, draw.ErrState) {
 		t.Fatal("published rules changed", e)
 	}
-	list, e := s.Campaigns(context.Background(), application.Filter{Status: "active", Search: "并发", Limit: 10})
+	list, e := (application.Service{Store: s}).Campaigns(context.Background(), application.Filter{Status: "active", Search: "并发", Limit: 10})
 	if e != nil || list.Total != 1 || len(list.Items) != 1 {
 		t.Fatalf("list filter: %+v %v", list, e)
 	}
 	c.ID = ""
-	draft, e := s.SaveCampaign(context.Background(), c, "test", false)
+	draft, e := (application.Service{Store: s}).Save(context.Background(), c, "test", false)
 	if e != nil {
 		t.Fatal(e)
 	}
-	v, e := s.GetCampaign(context.Background(), draft.ID)
+	v, e := (application.Service{Store: s}).GetCampaign(context.Background(), draft.ID)
 	if e != nil || v.Remaining != 5 {
 		t.Fatalf("draft inventory: %+v %v", v, e)
 	}
@@ -465,7 +465,7 @@ func TestCampaignPhasesAndAutomaticExpiry(t *testing.T) {
 	upcoming := newCampaign(t, s, draw.Instant, 1, 1)
 	paused := newCampaign(t, s, draw.Instant, 1, 1)
 	scheduled := newCampaign(t, s, draw.Scheduled, 1, 1)
-	if err = s.Transition(ctx, paused.ID, "pause", "test"); err != nil {
+	if err = (application.Service{Store: s}).Transition(ctx, paused.ID, "pause", "test"); err != nil {
 		t.Fatal(err)
 	}
 	// Move the same authoritative timestamp columns and configuration together.
@@ -481,7 +481,7 @@ func TestCampaignPhasesAndAutomaticExpiry(t *testing.T) {
 	}
 	check := func(status string, want int64) {
 		t.Helper()
-		p, e := s.Campaigns(ctx, application.Filter{Status: status, Limit: 100})
+		p, e := (application.Service{Store: s}).Campaigns(ctx, application.Filter{Status: status, Limit: 100})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -499,7 +499,7 @@ func TestCampaignPhasesAndAutomaticExpiry(t *testing.T) {
 	check("ended", 2)
 	check("awaiting_draw", 1)
 	check("paused", 0)
-	if err = s.Transition(ctx, active.ID, "pause", "test"); !errors.Is(err, draw.ErrState) {
+	if err = (application.Service{Store: s}).Transition(ctx, active.ID, "pause", "test"); !errors.Is(err, draw.ErrState) {
 		t.Fatalf("expired pause: %v", err)
 	}
 	var wg sync.WaitGroup
@@ -508,7 +508,7 @@ func TestCampaignPhasesAndAutomaticExpiry(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for {
-				worked, e := s.SettleDue(ctx)
+				worked, e := (application.Service{Store: s}).SettleDue(ctx)
 				if e != nil {
 					t.Error(e)
 					return
@@ -521,7 +521,7 @@ func TestCampaignPhasesAndAutomaticExpiry(t *testing.T) {
 	}
 	wg.Wait()
 	for _, id := range []string{active.ID, paused.ID} {
-		v, e := s.GetCampaign(ctx, id)
+		v, e := (application.Service{Store: s}).GetCampaign(ctx, id)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -536,7 +536,7 @@ func TestCampaignPhasesAndAutomaticExpiry(t *testing.T) {
 			t.Fatalf("duplicate expiry audit: %d", audits)
 		}
 	}
-	v, err := s.GetCampaign(ctx, scheduled.ID)
+	v, err := (application.Service{Store: s}).GetCampaign(ctx, scheduled.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,14 +6,15 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"shiguang-chatdraw/internal/application"
 	"shiguang-chatdraw/internal/domain/draw"
 )
 
-// SettleDue closes one expired instant campaign or settles one due scheduled campaign.
+// SettleDue locks one due campaign and invokes the application within the transaction.
 // Registration holds a shared campaign lock;
 // settlement requires an exclusive lock. A crash rolls back every result and
 // stock change, so the next worker can safely pick up the campaign again.
-func (s *Store) SettleDue(ctx context.Context) (worked bool, resultErr error) {
+func (s *Store) SettleDue(ctx context.Context, settle func(application.Transaction, draw.Campaign) error) (worked bool, resultErr error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -56,12 +57,14 @@ func (s *Store) SettleDue(ctx context.Context) (worked bool, resultErr error) {
 		if _, err = tx.Exec(ctx, "SAVEPOINT settlement"); err != nil {
 			return false, err
 		}
-		if _, err = tx.Exec(ctx, settlementCompleteSQL, expired); err != nil {
+		c, e := loadCampaign(ctx, tx, expired, "")
+		if e != nil {
+			return false, e
+		}
+		if err = settle(&transaction{tx}, c); err != nil {
 			return false, err
 		}
-		if err = audit(ctx, tx, "scheduler", "campaign.expire", expired); err != nil {
-			return false, err
-		}
+
 		return true, tx.Commit(ctx)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -85,62 +88,10 @@ func (s *Store) SettleDue(ctx context.Context) (worked bool, resultErr error) {
 	if err != nil {
 		return false, err
 	}
-	var capacity int
-	for _, p := range c.Prizes {
-		capacity += int(p.Stock)
-	}
-	reservoir := draw.NewReservoir(capacity, draw.SecureRandom)
-	rows, err := tx.Query(ctx, "SELECT id::text FROM records WHERE campaign_id=$1 AND status='pending' ORDER BY id", id)
-	if err != nil {
+	if err = settle(&transaction{tx}, c); err != nil {
 		return false, err
 	}
-	for rows.Next() {
-		var rid string
-		if err = rows.Scan(&rid); err != nil {
-			rows.Close()
-			return false, err
-		}
-		if err = reservoir.Add(rid); err != nil {
-			rows.Close()
-			return false, err
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return false, err
-	}
-	if err = reservoir.Shuffle(); err != nil {
-		return false, err
-	}
-	if _, err = tx.Exec(ctx, "UPDATE records SET status='lost',decided_at=clock_timestamp() WHERE campaign_id=$1 AND status='pending'", id); err != nil {
-		return false, err
-	}
-	idx := 0
-	for _, p := range c.Prizes {
-		n := int(p.Stock)
-		if n > len(reservoir.IDs)-idx {
-			n = len(reservoir.IDs) - idx
-		}
-		if n > 0 {
-			_, err = tx.Exec(ctx, "UPDATE records SET status='won',prize_id=$2,prize_name=$3 WHERE id=ANY($1::uuid[])", reservoir.IDs[idx:idx+n], p.ID, p.Name)
-			if err != nil {
-				return false, err
-			}
-		}
-		// Distribute the remaining aggregate stock deterministically across buckets.
-		_, err = tx.Exec(ctx, `UPDATE inventory SET remaining=($2::bigint/64)+CASE WHEN bucket<$2::bigint%64 THEN 1 ELSE 0 END WHERE prize_id=$1`, p.ID, p.Stock-int64(n))
-		if err != nil {
-			return false, err
-		}
-		idx += n
-	}
-	if _, err = tx.Exec(ctx, settlementCompleteSQL, id); err != nil {
-		return false, err
-	}
-	if err = audit(ctx, tx, "scheduler", "campaign.settle", id); err != nil {
-		return false, err
-	}
+
 	return true, tx.Commit(ctx)
 }
 
@@ -154,3 +105,37 @@ const settlementFailureSQL = `UPDATE campaigns SET
 
 const settlementCompleteSQL = `UPDATE campaigns SET state='completed',
  settlement_failures=0,settlement_retry_at=NULL,settlement_last_error=NULL WHERE id=$1`
+
+func (t *transaction) PendingRecords(ctx context.Context, id string, visit func(string) error) error {
+	rows, err := t.tx.Query(ctx, "SELECT id::text FROM records WHERE campaign_id=$1 AND status='pending' ORDER BY id", id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rid string
+		if err = rows.Scan(&rid); err != nil {
+			return err
+		}
+		if err = visit(rid); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+func (t *transaction) LosePending(ctx context.Context, id string) error {
+	_, err := t.tx.Exec(ctx, "UPDATE records SET status='lost',decided_at=clock_timestamp() WHERE campaign_id=$1 AND status='pending'", id)
+	return err
+}
+func (t *transaction) Award(ctx context.Context, ids []string, p draw.Prize) error {
+	_, err := t.tx.Exec(ctx, "UPDATE records SET status='won',prize_id=$2,prize_name=$3 WHERE id=ANY($1::uuid[])", ids, p.ID, p.Name)
+	return err
+}
+func (t *transaction) SetStock(ctx context.Context, prize string, stock int64) error {
+	_, err := t.tx.Exec(ctx, `UPDATE inventory SET remaining=($2::bigint/64)+CASE WHEN bucket<$2::bigint%64 THEN 1 ELSE 0 END WHERE prize_id=$1`, prize, stock)
+	return err
+}
+func (t *transaction) CompleteSettlement(ctx context.Context, id string) error {
+	_, err := t.tx.Exec(ctx, settlementCompleteSQL, id)
+	return err
+}

@@ -30,17 +30,11 @@ func scanView(row scanner) (application.CampaignView, error) {
 		return v, err
 	}
 	v.State, v.CreatedAt = state, created
-	v.Phase = v.Campaign.PhaseAt(now)
 	v.ServerTime = &now
 	if err = json.Unmarshal(inventory, &v.Inventory); err != nil {
 		return v, err
 	}
-	if v.State == draw.Draft {
-		for _, p := range v.Prizes {
-			v.Inventory[p.ID] = p.Stock
-			v.Remaining += p.Stock
-		}
-	}
+
 	return v, nil
 }
 func (s *Store) GetCampaign(ctx context.Context, id string) (application.CampaignView, error) {

@@ -70,7 +70,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	api := httpapi.NewWithAuth(application.Service{Store: store}, key, auth)
+	service := application.Service{Store: store}
+	api := httpapi.NewWithAuth(service, key, auth)
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +109,7 @@ func run() error {
 			case <-tick.C:
 				for ctx.Err() == nil {
 					job, cancel := context.WithTimeout(ctx, 10*time.Minute)
-					settled, e := store.SettleDue(job)
+					settled, e := service.SettleDue(job)
 					cancel()
 					if e != nil {
 						if ctx.Err() == nil {

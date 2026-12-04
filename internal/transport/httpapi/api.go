@@ -167,7 +167,7 @@ func filter(r *http.Request) (application.Filter, error) {
 	return f, nil
 }
 func (a *API) overview(w http.ResponseWriter, r *http.Request) error {
-	v, e := a.service.Store.Overview(r.Context())
+	v, e := a.service.Overview(r.Context())
 	if e == nil {
 		respond(w, 200, v)
 	}
@@ -178,29 +178,24 @@ func (a *API) campaigns(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	v, e := a.service.Store.Campaigns(r.Context(), f)
+	v, e := a.service.Campaigns(r.Context(), f)
 	if e == nil {
 		respond(w, 200, v)
 	}
 	return e
 }
 func (a *API) getAdmin(w http.ResponseWriter, r *http.Request) error {
-	v, e := a.service.Store.GetCampaign(r.Context(), r.PathValue("id"))
+	v, e := a.service.GetCampaign(r.Context(), r.PathValue("id"))
 	if e == nil {
 		respond(w, 200, v)
 	}
 	return e
 }
 func (a *API) getPublic(w http.ResponseWriter, r *http.Request) error {
-	v, e := a.service.Store.GetCampaign(r.Context(), r.PathValue("id"))
+	v, e := a.service.PublicCampaign(r.Context(), r.PathValue("id"))
 	if e != nil {
 		return e
 	}
-	if v.State == draw.Draft {
-		return draw.ErrNotFound
-	}
-	now := time.Now().UTC()
-	v.ServerTime = &now
 	respond(w, 200, v)
 	return nil
 }
@@ -222,7 +217,7 @@ func (a *API) save(w http.ResponseWriter, r *http.Request) error {
 	return e
 }
 func (a *API) transition(w http.ResponseWriter, r *http.Request) error {
-	e := a.service.Store.Transition(r.Context(), r.PathValue("id"), r.PathValue("action"), "admin")
+	e := a.service.Transition(r.Context(), r.PathValue("id"), r.PathValue("action"), "admin")
 	if e == nil {
 		respond(w, 200, map[string]bool{"ok": true})
 	}
@@ -256,10 +251,8 @@ func (a *API) publicCampaigns(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	f.PublicOnly = true
-	page, err := a.service.Store.Campaigns(r.Context(), f)
+	page, err := a.service.Campaigns(r.Context(), f)
 	if err == nil {
-		now := time.Now().UTC()
-		page.ServerTime = &now
 		respond(w, 200, page)
 	}
 	return err
@@ -270,22 +263,11 @@ func (a *API) participationStatus(w http.ResponseWriter, r *http.Request) error 
 	if !ok {
 		return nil
 	}
-	campaign, err := a.service.Store.GetCampaign(r.Context(), r.PathValue("id"))
+	status, err := a.service.ParticipationStatus(r.Context(), r.PathValue("id"), user)
 	if err != nil {
 		return err
 	}
-	if campaign.State == draw.Draft {
-		return draw.ErrNotFound
-	}
-	records, err := a.service.Store.Records(r.Context(), application.Filter{CampaignID: campaign.ID, Limit: 1}, user)
-	if err != nil {
-		return err
-	}
-	var latest *draw.Record
-	if len(records.Items) > 0 {
-		latest = &records.Items[0]
-	}
-	respond(w, 200, map[string]any{"used": records.Total, "remaining": max(int64(campaign.PerUserLimit)-records.Total, 0), "latest_record": latest})
+	respond(w, 200, status)
 	return nil
 }
 func (a *API) records(w http.ResponseWriter, r *http.Request, user string) error {
@@ -293,14 +275,14 @@ func (a *API) records(w http.ResponseWriter, r *http.Request, user string) error
 	if e != nil {
 		return e
 	}
-	v, e := a.service.Store.Records(r.Context(), f, user)
+	v, e := a.service.Records(r.Context(), f, user)
 	if e == nil {
 		respond(w, 200, v)
 	}
 	return e
 }
 func (a *API) claim(w http.ResponseWriter, r *http.Request) error {
-	e := a.service.Store.Claim(r.Context(), r.PathValue("id"), "admin")
+	e := a.service.Claim(r.Context(), r.PathValue("id"), "admin")
 	if e == nil {
 		respond(w, 200, map[string]bool{"ok": true})
 	}
@@ -311,7 +293,7 @@ func (a *API) audits(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	v, e := a.service.Store.Audits(r.Context(), f)
+	v, e := a.service.Audits(r.Context(), f)
 	if e == nil {
 		respond(w, 200, v)
 	}

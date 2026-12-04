@@ -97,10 +97,10 @@ func TestPublicCampaignListDoesNotExposeDrafts(t *testing.T) {
 	s := testStore(t)
 	c := newCampaign(t, s, "instant", 10, 1)
 	c.ID = ""
-	if _, err := s.SaveCampaign(context.Background(), c, "test", false); err != nil {
+	if _, err := (application.Service{Store: s}).Save(context.Background(), c, "test", false); err != nil {
 		t.Fatal(err)
 	}
-	page, err := s.Campaigns(context.Background(), application.Filter{PublicOnly: true, Limit: 20})
+	page, err := (application.Service{Store: s}).Campaigns(context.Background(), application.Filter{PublicOnly: true, Limit: 20})
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].State == "draft" {
 		t.Fatalf("public list %+v %v", page, err)
 	}

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,11 +17,7 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-type Store struct {
-	Pool     *pgxpool.Pool
-	mu       sync.RWMutex
-	samplers map[string]*draw.Sampler
-}
+type Store struct{ Pool *pgxpool.Pool }
 
 func Open(ctx context.Context, url string, maxConns int32) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(url)
@@ -41,7 +36,7 @@ func Open(ctx context.Context, url string, maxConns int32) (*Store, error) {
 		p.Close()
 		return nil, err
 	}
-	return &Store{Pool: p, samplers: make(map[string]*draw.Sampler)}, nil
+	return &Store{Pool: p}, nil
 }
 
 // Migrate is explicit (cmd/server -migrate), serialized across deployment jobs.
@@ -88,13 +83,6 @@ func rollback(tx pgx.Tx) {
 	defer cancel()
 	_ = tx.Rollback(ctx)
 }
-func newID() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	b[6] = (b[6] & 15) | 64
-	b[8] = (b[8] & 63) | 128
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
-}
 
 type queryer interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
@@ -123,22 +111,11 @@ func audit(ctx context.Context, tx pgx.Tx, actor, action, target string) error {
 	_, err := tx.Exec(ctx, "INSERT INTO audit_logs(actor,action,target) VALUES($1,$2,$3)", actor, action, target)
 	return err
 }
-func (s *Store) sampler(c draw.Campaign) (*draw.Sampler, error) {
-	s.mu.RLock()
-	sampler := s.samplers[c.ID]
-	s.mu.RUnlock()
-	if sampler != nil {
-		return sampler, nil
-	}
-	compiled, err := draw.NewSampler(c.Prizes, c.MissWeight)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.samplers) >= 1024 {
-		clear(s.samplers)
-	}
-	s.samplers[c.ID] = compiled
-	return compiled, nil
+
+func newID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = (b[6] & 15) | 64
+	b[8] = (b[8] & 63) | 128
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
