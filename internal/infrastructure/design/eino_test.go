@@ -69,6 +69,9 @@ func TestEinoProvidersAndSteps(t *testing.T) {
 						t.Errorf("missing context %s", expected)
 					}
 				}
+				if len(input.Messages) == 0 || input.Messages[0].Role != "system" || !strings.Contains(input.Messages[0].Content, "自定义模板只依赖 SDK") || !strings.Contains(input.Messages[0].Content, "禁止引用默认模板专用的脚本和样式") {
+					t.Error("missing SDK-only custom template instructions")
+				}
 				completion(w, resultHTML(h5.DefaultTemplate))
 			})
 			var events []application.DesignEvent

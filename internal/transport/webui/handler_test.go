@@ -16,7 +16,7 @@ func TestPublicH5RoutesNeverServeAdminAndKeepStrictCSP(t *testing.T) {
 	if err := os.MkdirAll(h5, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{filepath.Join(dir, "index.html"): "ADMIN_BOOTSTRAP", filepath.Join(h5, "index.html"): "H5_C_APPLICATION", filepath.Join(h5, "app.js"): "console.log('loaded')"} {
+	for name, body := range map[string]string{filepath.Join(dir, "index.html"): "ADMIN_BOOTSTRAP", filepath.Join(h5, "index.html"): "H5_C_APPLICATION", filepath.Join(h5, "runtime.js"): "console.log('loaded')"} {
 		if err := os.WriteFile(name, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +47,7 @@ func TestPublicH5RoutesNeverServeAdminAndKeepStrictCSP(t *testing.T) {
 	if string(body) != "ADMIN_BOOTSTRAP" {
 		t.Fatal("admin route changed")
 	}
-	response, err = server.Client().Get(server.URL + "/h5/app.js")
+	response, err = server.Client().Get(server.URL + "/h5/runtime.js")
 	if err != nil {
 		t.Fatal(err)
 	}
