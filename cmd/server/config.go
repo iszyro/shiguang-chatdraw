@@ -1,6 +1,9 @@
 package main
 
-import "shiguang-chatdraw/internal/transport/httpapi"
+import (
+	"shiguang-chatdraw/internal/infrastructure/design"
+	"shiguang-chatdraw/internal/transport/httpapi"
+)
 
 type databaseConfig struct {
 	DatabaseURL string `env:"DATABASE_URL" required:"true"`
@@ -14,6 +17,7 @@ type authConfig struct {
 }
 
 type config struct {
+	Design      design.Config
 	Database    databaseConfig
 	AdminAPIKey string `env:"ADMIN_API_KEY" required:"true" minLength:"24"`
 	Auth        authConfig

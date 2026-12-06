@@ -25,6 +25,7 @@ type API struct {
 	service   application.Service
 	adminHash [32]byte
 	auth      *Auth
+	designer  application.Designer
 }
 
 func New(service application.Service, adminKey string) http.Handler {
@@ -32,11 +33,19 @@ func New(service application.Service, adminKey string) http.Handler {
 }
 
 func NewWithAuth(service application.Service, adminKey string, auth *Auth) http.Handler {
-	a := &API{service: service, adminHash: sha256.Sum256([]byte(adminKey)), auth: auth}
+	return NewWithDesigner(service, adminKey, auth, nil)
+}
+
+func NewWithDesigner(service application.Service, adminKey string, auth *Auth, designer application.Designer) http.Handler {
+	a := &API{service: service, adminHash: sha256.Sum256([]byte(adminKey)), auth: auth, designer: designer}
 	mux := http.NewServeMux()
 	if auth != nil {
 		auth.routes(mux)
 	}
+	mux.HandleFunc("POST /api/admin/templates/design/providers/{provider}/healthz", a.admin(a.testDesignProvider))
+	mux.HandleFunc("PUT /api/admin/templates/design/providers/{provider}", a.admin(a.updateDesignProvider))
+	mux.HandleFunc("GET /api/admin/templates/design/providers", a.admin(a.designProviders))
+	mux.HandleFunc("POST /api/admin/templates/design", a.admin(a.designTemplate))
 	mux.HandleFunc("GET /api/admin/templates/default", a.admin(a.defaultTemplate))
 	mux.HandleFunc("POST /api/admin/templates/preview", a.admin(a.previewTemplate))
 	mux.HandleFunc("GET /api/admin/overview", a.admin(a.overview))
@@ -63,7 +72,11 @@ func NewWithAuth(service application.Service, adminKey string, auth *Auth) http.
 				writeError(w, http.StatusInternalServerError, "internal_error", "服务暂不可用")
 			}
 		}()
-		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		timeout := 12 * time.Second
+		if r.Method == http.MethodPost && r.URL.Path == "/api/admin/templates/design" {
+			timeout = 3 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	})

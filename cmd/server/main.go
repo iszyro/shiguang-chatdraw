@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"shiguang-chatdraw/internal/application"
+	"shiguang-chatdraw/internal/infrastructure/design"
 	"shiguang-chatdraw/internal/infrastructure/postgres"
 	"shiguang-chatdraw/internal/infrastructure/staticpages"
 	"shiguang-chatdraw/internal/infrastructure/wechat"
@@ -66,7 +67,11 @@ func run() error {
 	if *backfillH5 {
 		return service.BackfillPages(ctx)
 	}
-	api := httpapi.NewWithAuth(service, cfg.AdminAPIKey, auth)
+	designer, err := design.NewWithStore(ctx, cfg.Design, store)
+	if err != nil {
+		return err
+	}
+	api := httpapi.NewWithDesigner(service, cfg.AdminAPIKey, auth, designer)
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
