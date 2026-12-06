@@ -139,3 +139,68 @@ export type DesignProvider = {
   model: string;
   available: boolean;
 };
+export type DesignMessage = { role: "user" | "assistant"; content: string };
+export type DesignEvent = {
+  type: "tip" | "result" | "error";
+  step?: string;
+  message?: string;
+  html?: string;
+};
+
+export async function streamDesign(
+  input: {
+    provider: string;
+    model: string;
+    prompt: string;
+    campaign: unknown;
+    history: DesignMessage[];
+  },
+  signal: AbortSignal,
+  onEvent: (event: DesignEvent) => void,
+): Promise<void> {
+  const response = await adminFetch("/templates/design", {
+    method: "POST",
+    body: JSON.stringify(input),
+    signal,
+    headers: { Accept: "text/event-stream" },
+  });
+  if (
+    !response.headers.get("Content-Type")?.includes("text/event-stream") ||
+    !response.body
+  )
+    throw new Error("未能建立生成连接，请重试");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      let end: number;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const frame = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const data = frame
+          .split("\n")
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trimStart())
+          .join("\n");
+        if (!data) continue;
+        const event = JSON.parse(data) as DesignEvent;
+        if (event.type === "error")
+          throw new Error(event.message || "生成失败，请重试");
+        if (event.type === "result") {
+          if (!event.html || !event.message)
+            throw new Error("生成结果不完整，请重试");
+        }
+        onEvent(event);
+        if (event.type === "result") return;
+      }
+      if (done) break;
+    }
+    throw new Error("生成连接已中断，请重试");
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}

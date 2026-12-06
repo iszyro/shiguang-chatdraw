@@ -1517,6 +1517,12 @@ function CampaignEditor({
             hidden={section !== "template"}
           >
             <TemplateWorkspace
+              getCampaign={input}
+              onDesignApply={(source) => {
+                setPreviousTemplate(templateHTML);
+                setTemplateHTML(source);
+                setError("");
+              }}
               source={templateHTML}
               onSource={setTemplateHTML}
               onBlank={() => {

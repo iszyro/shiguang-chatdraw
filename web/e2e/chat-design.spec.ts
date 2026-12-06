@@ -1,0 +1,560 @@
+import { expect, test } from "@playwright/test";
+
+const generated =
+  '<!doctype html><html><head><script src="/h5/v1/sdk.js"></script></head><body><h1>{{.Campaign.Name}}</h1><div style="display:flex;overflow:auto;scroll-snap-type:x mandatory">滑动奖品</div></body></html>';
+
+async function openDesign(
+  page: import("@playwright/test").Page,
+  available = true,
+) {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("shiguang-chatdraw-admin-key", "test-key"),
+  );
+  await page.route("**/api/admin/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/design/providers"))
+      return route.fulfill({
+        json: {
+          providers: [
+            {
+              id: "openai",
+              name: "OpenAI",
+              model: "test-openai",
+              models: ["test-openai", "alternate-openai"],
+              base_url: "https://api.openai.com/v1",
+              enabled: true,
+              has_api_key: available,
+              available,
+            },
+            {
+              id: "deepseek",
+              name: "DeepSeek",
+              model: "test-deepseek",
+              models: ["test-deepseek", "alternate-deepseek"],
+              base_url: "https://api.deepseek.com",
+              enabled: true,
+              has_api_key: available,
+              available,
+            },
+          ],
+        },
+      });
+    if (path.endsWith("/templates/preview"))
+      return route.fulfill({
+        json: { html: "<html><head></head><body>预览</body></html>" },
+      });
+    await route.fulfill({
+      json: path.endsWith("/overview")
+        ? {
+            campaigns: 0,
+            active: 0,
+            entries: 0,
+            winners: 0,
+            unclaimed: 0,
+            days: [],
+          }
+        : { items: [], total: 0 },
+    });
+  });
+  await enterEditor(page);
+}
+
+async function enterEditor(page: import("@playwright/test").Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "创建抽奖活动", exact: true }).click();
+  await page.getByLabel("活动名称", { exact: true }).fill("冬日好礼");
+  await page.getByRole("tab", { name: "奖品配置", exact: true }).click();
+  await page.getByLabel("奖品 1 名称").fill("咖啡券");
+  await page.getByRole("tab", { name: "页面模板", exact: true }).click();
+  await expect(page.locator(".chat-design")).toBeVisible();
+}
+
+function stream(events: object[]) {
+  return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+}
+
+test("design shows steps, applies only on request, continues with context and supports undo", async ({
+  page,
+}) => {
+  await openDesign(page);
+  const requests: any[] = [];
+  await page.route("**/api/admin/templates/design", async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({
+      contentType: "text/event-stream; charset=utf-8",
+      body: stream([
+        {
+          type: "tip",
+          step: "activity_type",
+          message: "正在查看活动类型 · 即时抽奖",
+        },
+        { type: "tip", step: "prizes", message: "正在查看奖品 · 共 1 项" },
+        { type: "tip", step: "generate", message: "正在生成页面模板" },
+        { type: "tip", step: "validate", message: "正在校验模板与预览兼容性" },
+        { type: "result", html: generated, message: "已改为滑动奖品卡片" },
+      ]),
+    });
+  });
+  await page
+    .getByRole("button", { name: "选择供应商和模型", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "DeepSeek alternate-deepseek", exact: true })
+    .click();
+  await page.getByLabel("设计要求").fill("奖品改为横向滑动卡片");
+  await page.getByRole("button", { name: "生成模板", exact: true }).click();
+  await expect(
+    page.getByText("已完成 · 正在查看奖品 · 共 1 项", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
+  expect(requests[0]).toMatchObject({
+    provider: "deepseek",
+    model: "alternate-deepseek",
+    campaign: {
+      name: "冬日好礼",
+      mode: "instant",
+      prizes: [{ name: "咖啡券" }],
+    },
+    history: [],
+  });
+  await page.getByRole("button", { name: "应用生成模板", exact: true }).click();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(generated);
+  await page.getByLabel("设计要求").fill("标题放大");
+  await page.getByRole("button", { name: "继续设计", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "应用生成模板", exact: true }),
+  ).toBeVisible();
+  expect(requests[1].history).toEqual([
+    { role: "user", content: "奖品改为横向滑动卡片" },
+    { role: "assistant", content: "已改为滑动奖品卡片" },
+  ]);
+  expect(requests[1].campaign.template_html).toBe(generated);
+  await page.getByRole("button", { name: "撤销模板替换", exact: true }).click();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
+  await page.getByRole("button", { name: "应用生成模板", exact: true }).click();
+  await expect(
+    page.getByText("活动配置或模板已更改，请基于最新内容重新生成。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
+});
+
+test("failed or interrupted design preserves source and can retry", async ({
+  page,
+}) => {
+  await openDesign(page);
+  const original = "<html><head></head><body>原模板</body></html>";
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await page.getByLabel("模板 HTML").fill(original);
+  let count = 0;
+  await page.route("**/api/admin/templates/design", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body:
+        ++count === 1
+          ? stream([
+              { type: "tip", step: "generate", message: "正在生成页面模板" },
+              { type: "error", message: "模型暂不可用" },
+            ])
+          : stream([
+              { type: "tip", step: "generate", message: "正在生成页面模板" },
+            ]),
+    }),
+  );
+  await page.getByLabel("设计要求").fill("美化奖品");
+  await page.getByRole("button", { name: "生成模板", exact: true }).click();
+  await expect(page.getByText("模型暂不可用", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(original);
+  await expect(page.getByLabel("设计要求")).toHaveValue("美化奖品");
+  await page.getByRole("button", { name: "生成模板", exact: true }).click();
+  await expect(
+    page.getByText("生成连接已中断，请重试", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "应用生成模板", exact: true }),
+  ).toHaveCount(0);
+});
+
+test("unconfigured providers disable generation", async ({ page }) => {
+  await openDesign(page, false);
+  await expect(
+    page.getByText(
+      "暂无可用模型，请先在「设置 → AI 供应商与模型」中完成配置。",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await page.getByLabel("设计要求").fill("设计一个滑动模板");
+  await expect(
+    page.getByRole("button", { name: "生成模板", exact: true }),
+  ).toBeDisabled();
+});
+
+test("cancel keeps source and allows a fresh request", async ({ page }) => {
+  await openDesign(page);
+  let started = false;
+  let release: () => void = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/admin/templates/design", async (route) => {
+    started = true;
+    await pending;
+    await route
+      .fulfill({
+        contentType: "text/event-stream",
+        body: stream([
+          { type: "result", html: generated, message: "不应应用此结果" },
+        ]),
+      })
+      .catch(() => {});
+  });
+  await page.getByLabel("设计要求").fill("改为卡片");
+  await page.getByRole("button", { name: "生成模板", exact: true }).click();
+  await expect.poll(() => started).toBe(true);
+  await page.getByRole("button", { name: "停止生成", exact: true }).click();
+  await expect(
+    page.getByText("已停止生成，可以修改要求后重试。", { exact: true }),
+  ).toBeVisible();
+  release();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
+  await expect(
+    page.getByRole("button", { name: "应用生成模板", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "生成模板", exact: true }),
+  ).toBeEnabled();
+});
+
+test("design panel fits a narrow viewport and leaves the editor usable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openDesign(page);
+  await page.getByLabel("设计要求").fill("奖品横向滑动");
+  await expect(
+    page.getByRole("button", { name: "生成模板", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("tab", { name: "模板", exact: true }).click();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await page
+    .getByLabel("模板 HTML")
+    .fill("<html><head></head><body>可编辑</body></html>");
+  expect(
+    (await page.getByLabel("模板 HTML").boundingBox())!.height,
+  ).toBeGreaterThan(60);
+});
+
+test("configure a provider in the frontend, keep keys private and select a saved model", async ({
+  page,
+}) => {
+  await openDesign(page, false);
+  let providers = [
+    {
+      id: "openai",
+      name: "OpenAI",
+      model: "test-openai",
+      models: ["test-openai"],
+      base_url: "https://api.openai.com/v1",
+      enabled: true,
+      has_api_key: false,
+      available: false,
+    },
+    {
+      id: "deepseek",
+      name: "DeepSeek",
+      model: "test-deepseek",
+      models: ["test-deepseek"],
+      base_url: "https://api.deepseek.com",
+      enabled: true,
+      has_api_key: false,
+      available: false,
+    },
+  ];
+  const updates: any[] = [];
+  await page.route("**/api/admin/templates/design/providers", (route) =>
+    route.fulfill({ json: { providers } }),
+  );
+  await page.route("**/api/admin/templates/design/providers/*", (route) => {
+    const update = route.request().postDataJSON();
+    updates.push(update);
+    const id = new URL(route.request().url()).pathname.split("/").at(-1);
+    providers = providers.map((p) =>
+      p.id === id
+        ? {
+            ...p,
+            base_url: update.base_url,
+            models: update.models,
+            model: update.default_model,
+            enabled: update.enabled,
+            has_api_key: update.clear_api_key
+              ? false
+              : !!update.api_key || p.has_api_key,
+            available:
+              update.enabled &&
+              !update.clear_api_key &&
+              (!!update.api_key || p.has_api_key),
+          }
+        : p,
+    );
+    return route.fulfill({ json: { providers } });
+  });
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("tab", { name: "配置 DeepSeek", exact: true }).click();
+  await page.getByLabel("供应商接口地址").fill("https://compatible.example/v1");
+  await page
+    .getByLabel("供应商 API Key", { exact: true })
+    .fill("private-test-key");
+  await page.getByLabel("供应商模型列表").fill("custom-default\ncustom-fast");
+  await page
+    .getByRole("button", { name: "供应商默认模型", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "DeepSeek custom-default", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "保存供应商配置", exact: true })
+    .click();
+  await expect(
+    page.getByText("供应商配置已保存，立即生效。", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("供应商 API Key", { exact: true })).toHaveValue(
+    "",
+  );
+  expect(updates[0]).toMatchObject({
+    api_key: "private-test-key",
+    models: ["custom-default", "custom-fast"],
+    default_model: "custom-default",
+  });
+  const browserStorage = await page.evaluate(() =>
+    JSON.stringify({ ...localStorage, ...sessionStorage }),
+  );
+  expect(browserStorage).not.toContain("private-test-key");
+  // Saving another field leaves the existing key in place.
+  await page
+    .getByRole("button", { name: "保存供应商配置", exact: true })
+    .click();
+  await expect.poll(() => updates.length).toBe(2);
+  expect(updates[1].api_key).toBe("");
+  await expect(
+    page.getByLabel("供应商 API Key", { exact: true }),
+  ).toHaveAttribute("placeholder", "留空保留现有密钥");
+  let designRequest: any;
+  await page.route("**/api/admin/templates/design", (route) => {
+    designRequest = route.request().postDataJSON();
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: stream([
+        { type: "result", html: generated, message: "新模型生成" },
+      ]),
+    });
+  });
+  await enterEditor(page);
+  await expect(
+    page.getByRole("button", { name: "选择供应商和模型", exact: true }),
+  ).toContainText("DeepSeek");
+  await page
+    .getByRole("button", { name: "选择供应商和模型", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "DeepSeek custom-fast", exact: true })
+    .click();
+  await expect(page.getByLabel("供应商 API Key", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: "供应商设置", exact: true }),
+  ).toHaveCount(0);
+  await page.getByLabel("设计要求").fill("滑动奖品卡片");
+  await page.getByRole("button", { name: "生成模板", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "应用生成模板", exact: true }),
+  ).toBeVisible();
+  expect(designRequest).toMatchObject({
+    provider: "deepseek",
+    model: "custom-fast",
+  });
+  expect(designRequest.api_key).toBeUndefined();
+  // Reopening settings reads the saved state; clearing the key makes it unavailable.
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("tab", { name: "配置 DeepSeek", exact: true }).click();
+  await expect(page.getByLabel("供应商接口地址")).toHaveValue(
+    "https://compatible.example/v1",
+  );
+  await page.getByLabel("清除已保存的密钥", { exact: true }).check();
+  await page
+    .getByRole("button", { name: "保存供应商配置", exact: true })
+    .click();
+  await expect.poll(() => updates.length).toBe(3);
+  expect(updates[2].clear_api_key).toBe(true);
+  await enterEditor(page);
+  await expect(
+    page.getByRole("button", { name: "选择供应商和模型", exact: true }),
+  ).toContainText("选择模型");
+});
+
+test("chat composer supports multiline messages and ignores IME confirmation", async ({
+  page,
+}) => {
+  await openDesign(page);
+  let requests = 0;
+  let sent = "";
+  await page.route("**/api/admin/templates/design", (route) => {
+    requests++;
+    sent = route.request().postDataJSON().prompt;
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: stream([
+        { type: "result", html: generated, message: "布局已修改" },
+      ]),
+    });
+  });
+  const input = page.getByLabel("设计要求");
+  await input.fill("调整布局");
+  await input.press("Shift+Enter");
+  await input.pressSequentially("保留奖品");
+  await expect(input).toHaveValue("调整布局\n保留奖品");
+  await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  expect(requests).toBe(0);
+  await input.press("Enter");
+  await expect.poll(() => requests).toBe(1);
+  expect(sent).toBe("调整布局\n保留奖品");
+  await expect(
+    page.getByRole("button", { name: "应用生成模板", exact: true }),
+  ).toBeVisible();
+  await expect(input).toHaveValue("");
+});
+
+test("model picker searches providers, supports keyboard selection, and fits mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openDesign(page);
+  const trigger = page.getByRole("button", {
+    name: "选择供应商和模型",
+    exact: true,
+  });
+  await trigger.click();
+  const picker = page.getByRole("dialog", { name: "模型选择", exact: true });
+  const box = (await picker.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(375);
+  await page.getByLabel("搜索模型").fill("alternate-deepseek");
+  await expect(
+    page.getByRole("button", {
+      name: "DeepSeek alternate-deepseek",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "OpenAI test-openai", exact: true }),
+  ).toHaveCount(0);
+  await page.getByLabel("搜索模型").press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(picker).toHaveCount(0);
+  await expect(trigger).toContainText("alternate-deepseek");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await page.getByLabel("搜索模型").fill("no-such-model");
+  await expect(
+    page.getByText("没有找到匹配的模型", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+test("chat owns the left workspace while source and preview share the right", async ({
+  page,
+}) => {
+  await openDesign(page);
+  const chat = page.locator(".template-chat-panel");
+  await expect(chat.getByLabel("模板 HTML")).toHaveCount(0);
+  await expect(
+    page
+      .locator(".template-artifact-panel")
+      .getByRole("tab", { name: "预览", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  const source = "<html><head></head><body>切换保留内容</body></html>";
+  await page.getByLabel("设计要求").fill("保留这段设计要求");
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await page.getByLabel("模板 HTML").fill(source);
+  await expect(chat.getByLabel("设计要求")).toHaveValue("保留这段设计要求");
+  await page.getByRole("tab", { name: "预览", exact: true }).click();
+  await expect(page.getByLabel("模板 HTML")).toBeHidden();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(source);
+  const panel = (await chat.boundingBox())!;
+  const content = (await chat.locator(".chat-design").boundingBox())!;
+  expect(Math.abs(panel.height - content.height)).toBeLessThan(2);
+});
+
+test("test connection uses unsaved settings and shows success and failure", async ({
+  page,
+}) => {
+  await openDesign(page);
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  let saves = 0;
+  await page.route(
+    "**/api/admin/templates/design/providers/openai",
+    (route) => {
+      saves++;
+      return route.fulfill({ json: { providers: [] } });
+    },
+  );
+  let count = 0;
+  let payload: any;
+  await page.route(
+    "**/api/admin/templates/design/providers/openai/healthz",
+    (route) => {
+      payload = route.request().postDataJSON();
+      return ++count === 1
+        ? route.fulfill({
+            json: {
+              ok: true,
+              latency_ms: 125,
+              message: "连接成功，模型调用正常",
+            },
+          })
+        : route.fulfill({
+            status: 502,
+            json: {
+              error: {
+                message: "连接测试失败，请检查接口地址、API Key 和默认模型",
+              },
+            },
+          });
+    },
+  );
+  await page.getByLabel("供应商接口地址").fill("https://draft.example/v1");
+  await page.getByLabel("供应商 API Key", { exact: true }).fill("draft-key");
+  await page.getByRole("button", { name: "测试连接", exact: true }).click();
+  await expect(
+    page.getByText("连接成功，模型调用正常 · 125 ms", { exact: true }),
+  ).toBeVisible();
+  expect(payload).toMatchObject({
+    base_url: "https://draft.example/v1",
+    api_key: "draft-key",
+    default_model: "test-openai",
+  });
+  expect(saves).toBe(0);
+  await page.getByLabel("供应商接口地址").fill("https://different.example/v1");
+  await expect(
+    page.getByText("连接成功，模型调用正常 · 125 ms", { exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "测试连接", exact: true }).click();
+  await expect(
+    page.getByText("连接测试失败，请检查接口地址、API Key 和默认模型", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.getByLabel("供应商 API Key", { exact: true })).toHaveValue(
+    "draft-key",
+  );
+  expect(saves).toBe(0);
+});
