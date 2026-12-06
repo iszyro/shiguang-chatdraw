@@ -57,6 +57,7 @@ import {
 } from "./api";
 import { campaignPhase, type Phase } from "./api";
 import "./styles.css";
+import { DesignProviderSettings } from "./components/DesignProviderSettings";
 import {
   TemplateWorkspace,
   blankTemplate,
@@ -2097,6 +2098,7 @@ function RecordsPage({
   );
 }
 const actionNames: Record<string, string> = {
+  "design_provider.update": "更新 AI 供应商配置",
   "campaign.create": "创建活动",
   "campaign.update": "编辑草稿",
   "campaign.publish": "发布活动",
@@ -2180,13 +2182,18 @@ function SettingsPage() {
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">INTEGRATION</div>
+          <div className="eyebrow">SETTINGS</div>
           <h1>
-            接入说明<span className="heading-dot">.</span>
+            设置<span className="heading-dot">.</span>
           </h1>
-          <p>了解登录认证与抽奖接口的接入方式。</p>
+          <p>管理 AI 供应商与模型，查看登录认证和抽奖接口。</p>
         </div>
       </div>
+      <section className="panel ai-provider-panel">
+        <h2>AI 供应商与模型</h2>
+        <p>配置 Chat Design 使用的供应商、接口地址和模型，保存后立即生效。</p>
+        <DesignProviderSettings />
+      </section>
       <div className="settings-grid">
         <section className="panel settings-card">
           <ShieldCheck size={24} />
@@ -2403,18 +2410,18 @@ function App() {
               用心对待每一次参与。
             </p>
             <button onClick={() => navigate("settings")}>
-              查看接入说明
+              查看设置
               <ExternalLink size={13} />
             </button>
           </div>
           <button
             className={`nav-item ${nav === "settings" ? "selected" : ""}`}
-            aria-label="接入说明"
-            title="接入说明"
+            aria-label="设置"
+            title="设置"
             onClick={() => navigate("settings")}
           >
             <Settings2 size={19} />
-            <span className="nav-label">接入说明</span>
+            <span className="nav-label">设置</span>
           </button>
           <div className="operator">
             <span className="operator-avatar">A</span>
@@ -2442,7 +2449,7 @@ function App() {
             <ChevronRight size={13} />
             <strong>
               {
-                [...navigation, { id: "settings", label: "接入说明" }].find(
+                [...navigation, { id: "settings", label: "设置" }].find(
                   (n) => n.id === nav,
                 )?.label
               }
@@ -2467,7 +2474,7 @@ function App() {
               <RefreshCw size={17} />
             </IconButton>
             <IconButton
-              label="查看接入说明"
+              label="查看设置"
               onClick={() => navigate("settings")}
             >
               <CircleHelp size={18} />

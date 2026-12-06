@@ -77,10 +77,10 @@ export function setToken(value: string) {
 export function hasToken() {
   return !!token;
 }
-export async function api<T>(
+async function adminFetch(
   path: string,
   options: RequestInit = {},
-): Promise<T> {
+): Promise<Response> {
   const headers = new Headers(options.headers);
   const requestToken = token;
   headers.set("Authorization", `Bearer ${requestToken}`);
@@ -90,13 +90,20 @@ export async function api<T>(
     setToken("");
     window.dispatchEvent(new Event(ADMIN_AUTH_EXPIRED));
   }
-  const data = await response.json();
-  if (!response.ok)
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
     throw new ApiError(
       data.error?.message || "请求失败，请重试",
       response.status,
     );
-  return data as T;
+  }
+  return response;
+}
+export async function api<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  return (await adminFetch(path, options)).json() as Promise<T>;
 }
 export const num = (n: number) => new Intl.NumberFormat("zh-CN").format(n);
 export const date = (value?: string | null) =>
@@ -121,3 +128,14 @@ export function campaignPhase(c: Campaign): Phase {
   if (c.state === "paused") return "paused";
   return now < Date.parse(c.starts_at) ? "upcoming" : "ongoing";
 }
+
+export type DesignProvider = {
+  base_url: string;
+  models: string[];
+  enabled: boolean;
+  has_api_key: boolean;
+  id: string;
+  name: string;
+  model: string;
+  available: boolean;
+};
