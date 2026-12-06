@@ -1,20 +1,9 @@
 package draw
 
 import (
-	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
-)
-
-var (
-	ErrNotFound = errors.New("not_found")
-	ErrInvalid  = errors.New("invalid_input")
-	ErrState    = errors.New("invalid_state")
-	ErrClosed   = errors.New("campaign_closed")
-	ErrLimit    = errors.New("participation_limit")
-	ErrBusy     = errors.New("inventory_busy")
 )
 
 type Mode string
@@ -27,18 +16,9 @@ const (
 	Active    State = "active"
 	Paused    State = "paused"
 	Completed State = "completed"
-	Buckets         = 64
 )
 
-type Prize struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	ImageURL string `json:"image_url,omitempty"`
-	Weight   int64  `json:"weight"`
-	Stock    int64  `json:"stock"`
-}
-
-// Campaign is the aggregate root. Prize definitions become immutable on publication.
+// Campaign is the aggregate root. Prize rules and claim schemas become immutable on publication.
 // Inventory and participation are separate consistency boundaries managed by a unit of work.
 type Campaign struct {
 	ID           string     `json:"id"`
@@ -81,14 +61,8 @@ func (c Campaign) Validate() error {
 	}
 	var stock, weight int64
 	for _, p := range c.Prizes {
-		if strings.TrimSpace(p.Name) == "" || len(p.Name) > 200 || p.Stock < 1 || p.Stock > 1_000_000_000 || p.Weight < 0 || p.Weight > 1_000_000_000 {
-			return invalid("奖项名称、库存或权重不合法")
-		}
-		if p.ImageURL != "" {
-			u, err := url.Parse(p.ImageURL)
-			if err != nil || len(p.ImageURL) > 2048 || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.ContainsAny(p.ImageURL, " \t\r\n") {
-				return invalid("奖品首图 URL 须为有效的 HTTP 或 HTTPS 地址，且不超过 2048 字节")
-			}
+		if err := p.Validate(); err != nil {
+			return err
 		}
 		stock += p.Stock
 		weight += p.Weight
@@ -144,20 +118,6 @@ func (c *Campaign) Transition(action string, now time.Time) error {
 		return ErrInvalid
 	}
 	return nil
-}
-
-type Record struct {
-	ID             string     `json:"id"`
-	CampaignID     string     `json:"campaign_id"`
-	CampaignName   string     `json:"campaign_name"`
-	UserID         string     `json:"user_id"`
-	IdempotencyKey string     `json:"idempotency_key"`
-	Status         string     `json:"status"`
-	PrizeID        *string    `json:"prize_id"`
-	PrizeName      *string    `json:"prize_name"`
-	CreatedAt      time.Time  `json:"created_at"`
-	DecidedAt      *time.Time `json:"decided_at"`
-	ClaimedAt      *time.Time `json:"claimed_at"`
 }
 
 // PhaseAt separates publication state from the time-dependent activity phase.

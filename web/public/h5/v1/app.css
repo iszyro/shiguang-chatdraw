@@ -820,3 +820,7 @@ input {
   object-fit: cover;
   border-radius: inherit;
 }
+
+.record-claim { flex-shrink: 0; padding: 7px 10px; border: 1px solid #d7dce4; border-radius: 8px; background: #fff; color: #293649; font: inherit; font-size: 12px; cursor: pointer; }
+.record-item > div { min-width: 0; }
+.record-item strong { overflow-wrap: anywhere; }

@@ -74,9 +74,9 @@ test("create, edit, publish, draw, claim, pause and inspect audit records", asyn
   await expect(page.getByRole("dialog").getByText("19 / 20")).toBeVisible();
   await page.getByRole("button", { name: "查看记录", exact: true }).click();
   await expect(page.getByText(identity.id, { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "核销奖品", exact: true }).click();
-  await page.getByRole("button", { name: "确认已交付并核销" }).click();
-  await expect(page.getByText("已核销", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "查看与处理", exact: true }).click();
+  await page.getByRole("button", { name: "确认领取并核销" }).click();
+  await expect(page.getByText("已领取", { exact: true })).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出本页" }).click();
   expect((await download).suggestedFilename()).toContain(".csv");

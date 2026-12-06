@@ -1,3 +1,13 @@
+import {
+  FulfillmentFilter,
+  FulfillmentBadge,
+} from "./components/RecordControls";
+import {
+  PrizeClaimEditor,
+  FulfillmentPanel,
+  PrizeInstructions,
+} from "./components/Fulfillment";
+import { fulfillmentLabel } from "./api";
 import React, {
   useEffect,
   useRef,
@@ -11,7 +21,6 @@ import {
   BarChart3,
   CalendarDays,
   Check,
-  CheckCheck,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
@@ -154,9 +163,7 @@ function Status({ record }: { record: DrawRecord }) {
       className={`badge ${record.status === "won" ? "winner" : record.status === "pending" ? "pending" : "draft"}`}
     >
       {record.status === "won"
-        ? record.claimed_at
-          ? "已核销"
-          : "已中奖"
+        ? "已中奖"
         : record.status === "pending"
           ? "待开奖"
           : "未中奖"}
@@ -204,12 +211,14 @@ function Modal({
   onClose,
   children,
   wide = false,
+  className = "",
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -220,7 +229,7 @@ function Modal({
   return (
     <dialog
       ref={ref}
-      className={`modal ${wide ? "wide" : ""}`}
+      className={`modal ${wide ? "wide" : ""} ${className}`}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -843,7 +852,14 @@ let nextPrizeRowID = 0;
 // These keys identify draft form rows only. Persisted prize IDs are generated
 // by the backend, so this must also work on ordinary HTTP LAN origins.
 function createPrizeRow(stock: number, weight: number): Prize {
-  return { id: `draft-prize-${++nextPrizeRowID}`, name: "", stock, weight };
+  return {
+    id: `draft-prize-${++nextPrizeRowID}`,
+    name: "",
+    stock,
+    weight,
+    delivery_method: "onsite",
+    claim_fields: [],
+  };
 }
 
 function PrizeCoverPreview({ url, name }: { url: string; name: string }) {
@@ -969,13 +985,27 @@ function CampaignEditor({
       draw_at: mode === "scheduled" ? new Date(drawAt).toISOString() : null,
       per_user_limit: mode === "scheduled" ? 1 : limit,
       miss_weight: mode === "instant" ? miss : 0,
-      prizes: prizes.map(({ id, name, image_url, weight, stock }) => ({
-        id,
-        image_url: image_url?.trim() || "",
-        name,
-        weight: mode === "instant" ? weight : 0,
-        stock,
-      })),
+      prizes: prizes.map(
+        ({
+          id,
+          name,
+          image_url,
+          weight,
+          stock,
+          delivery_method,
+          claim_fields,
+          claim_instructions,
+        }) => ({
+          delivery_method: delivery_method || "onsite",
+          claim_fields,
+          claim_instructions,
+          id,
+          image_url: image_url?.trim() || "",
+          name,
+          weight: mode === "instant" ? weight : 0,
+          stock,
+        }),
+      ),
     };
   }
   function previewInput() {
@@ -1428,6 +1458,14 @@ function CampaignEditor({
                       <Trash2 size={16} />
                     </IconButton>
                   </div>
+                  <PrizeClaimEditor
+                    prize={p}
+                    onChange={(next) =>
+                      setPrizes((items) =>
+                        items.map((item, index) => (index === i ? next : item)),
+                      )
+                    }
+                  />
                 </div>
               ))}
               <Button
@@ -1703,6 +1741,11 @@ function CampaignDetail({
                     )}
                     <strong>{p.name}</strong>
                   </div>
+                  <PrizeInstructions
+                    campaignId={c.id}
+                    prize={p}
+                    onChanged={onChanged}
+                  />
                 </td>
                 <td>
                   {c.mode === "instant"
@@ -1858,7 +1901,8 @@ function downloadCSV(rows: DrawRecord[]) {
       "结果",
       "奖品",
       "参与时间(UTC+8)",
-      "核销时间(UTC+8)",
+      "完成时间(UTC+8)",
+      "领奖状态",
     ],
     ...rows.map((r) => [
       r.id,
@@ -1868,6 +1912,7 @@ function downloadCSV(rows: DrawRecord[]) {
       r.prize_name || "",
       date(r.created_at),
       r.claimed_at ? date(r.claimed_at) : "",
+      fulfillmentLabel(r),
     ]),
   ]
     .map((row) => row.map(safe).join(","))
@@ -1899,8 +1944,8 @@ function RecordsPage({
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [claim, setClaim] = useState<DrawRecord | null>(null);
+  const [fulfillmentStatus, setFulfillmentStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   useEffect(() => {
     const t = setTimeout(() => {
       setQuery(search);
@@ -1911,26 +1956,11 @@ function RecordsPage({
   const resource = useResource(
     (signal) =>
       api<Page<DrawRecord>>(
-        `/records?limit=10&offset=${page * 10}&status=${status}&campaign_id=${campaignId}&search=${encodeURIComponent(query)}`,
+        `/records?limit=10&offset=${page * 10}&status=${status}&campaign_id=${campaignId}&search=${encodeURIComponent(query)}&fulfillment_status=${fulfillmentStatus}`,
         { signal },
       ),
-    [revision, page, status, campaignId, query],
+    [revision, page, status, campaignId, query, fulfillmentStatus],
   );
-  async function doClaim() {
-    if (!claim) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api(`/records/${claim.id}/claim`, { method: "POST" });
-      notify("奖品核销成功");
-      setClaim(null);
-      onChanged();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <>
       <div className="page-heading">
@@ -1949,7 +1979,7 @@ function RecordsPage({
           导出本页
         </Button>
       </div>
-      <section className="panel">
+      <section className="panel records-panel">
         <div className="filter-bar">
           <div className="tabs" role="tablist" aria-label="开奖结果">
             {[
@@ -1972,13 +2002,20 @@ function RecordsPage({
               </button>
             ))}
           </div>
+          <FulfillmentFilter
+            value={fulfillmentStatus}
+            onChange={(value) => {
+              setFulfillmentStatus(value);
+              setPage(0);
+            }}
+          />
           <div className="search-box">
             <Search size={16} />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索用户 ID"
-              aria-label="搜索用户 ID"
+              placeholder="搜索用户 ID 或完整获奖记录编号"
+              aria-label="搜索用户 ID 或获奖记录编号"
             />
           </div>
         </div>
@@ -2012,7 +2049,8 @@ function RecordsPage({
                   <th>
                     参与时间 <span className="muted">UTC+8</span>
                   </th>
-                  <th>核销</th>
+                  <th>领奖状态</th>
+                  <th>操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -2036,23 +2074,20 @@ function RecordsPage({
                     <td>{r.prize_name || "—"}</td>
                     <td className="date-cell">{date(r.created_at)}</td>
                     <td>
+                      <FulfillmentBadge record={r} />
+                    </td>
+                    <td>
                       {r.status === "won" ? (
-                        r.claimed_at ? (
-                          <span className="claimed">
-                            <CheckCheck size={15} />
-                            {date(r.claimed_at)}
-                          </span>
-                        ) : (
-                          <Button
-                            variant="small"
-                            onClick={() => {
-                              setClaim(r);
-                              setError("");
-                            }}
-                          >
-                            核销奖品
-                          </Button>
-                        )
+                        <button
+                          type="button"
+                          className="record-detail-action"
+                          onClick={() => {
+                            setClaim(r);
+                          }}
+                        >
+                          查看与处理{" "}
+                          <ChevronRight size={13} aria-hidden="true" />
+                        </button>
                       ) : (
                         <span className="muted">—</span>
                       )}
@@ -2076,28 +2111,24 @@ function RecordsPage({
       </section>
       {claim && (
         <Modal
-          title="确认核销奖品"
-          subtitle="请在完成奖品交付后执行核销。"
+          className="fulfillment-modal"
+          title="领奖与交付"
+          subtitle="查看领奖资料并记录奖品交付情况。"
           onClose={() => {
             if (!busy) setClaim(null);
           }}
         >
           <div className="modal-body">
-            <div className="claim-summary">
-              <Gift size={32} />
-              <h3>{claim.prize_name}</h3>
-              <p>中奖用户：{claim.user_id}</p>
-              <small>{claim.campaign_name}</small>
-            </div>
-            {error && <ErrorBox message={error} />}
-          </div>
-          <div className="modal-footer">
-            <Button disabled={busy} onClick={() => setClaim(null)}>
-              取消
-            </Button>
-            <Button variant="primary" disabled={busy} onClick={doClaim}>
-              {busy ? "正在核销…" : "确认已交付并核销"}
-            </Button>
+            <FulfillmentPanel
+              key={claim.id}
+              record={claim}
+              onBusy={setBusy}
+              onChanged={() => {
+                setClaim(null);
+                onChanged();
+                notify("领奖记录已更新");
+              }}
+            />
           </div>
         </Modal>
       )}
@@ -2115,6 +2146,11 @@ const actionNames: Record<string, string> = {
   "campaign.settle": "定时开奖",
   "campaign.expire": "到期自动结束",
   "record.claim": "核销奖品",
+  "record.submit": "提交领奖资料",
+  "record.return": "退回补充资料",
+  "record.complete": "完成交付",
+  "record.correct": "更正交付信息",
+  "prize.instructions": "修改领奖说明",
 };
 function AuditsPage({ revision }: { revision: number }) {
   const [page, setPage] = useState(0);
@@ -2209,12 +2245,8 @@ function SettingsPage() {
             用户通过微信登录后，接口使用 HttpOnly 会话 Cookie
             识别当前用户。本地测试可开启开发体验登录。
           </p>
-          <pre>
-            Idempotency-Key: unique-request-id
-          </pre>
-          <p>
-            管理接口使用独立的 Bearer 密钥，操作人统一记录为 admin。
-          </p>
+          <pre>Idempotency-Key: unique-request-id</pre>
+          <p>管理接口使用独立的 Bearer 密钥，操作人统一记录为 admin。</p>
         </section>
         <section className="panel settings-card">
           <Zap size={24} />
@@ -2480,10 +2512,7 @@ function App() {
             >
               <RefreshCw size={17} />
             </IconButton>
-            <IconButton
-              label="查看设置"
-              onClick={() => navigate("settings")}
-            >
+            <IconButton label="查看设置" onClick={() => navigate("settings")}>
               <CircleHelp size={18} />
             </IconButton>
             <span className="top-avatar">A</span>

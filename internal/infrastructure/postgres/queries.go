@@ -73,13 +73,13 @@ func (s *Store) Campaigns(ctx context.Context, f application.Filter) (applicatio
 }
 func (s *Store) Records(ctx context.Context, f application.Filter, user string) (application.Page[draw.Record], error) {
 	out := application.Page[draw.Record]{Items: []draw.Record{}}
-	where := ` FROM records r JOIN campaigns c ON c.id=r.campaign_id WHERE ($1='' OR r.campaign_id::text=$1) AND ($2='' OR r.status=$2) AND ($3='' OR r.user_id=$3) AND ($4='' OR r.user_id ILIKE '%'||$4||'%')`
-	args := []any{f.CampaignID, f.Status, user, f.Search}
+	where := ` FROM records r JOIN campaigns c ON c.id=r.campaign_id WHERE ($1='' OR r.campaign_id::text=$1) AND ($2='' OR r.status=$2) AND ($3='' OR r.user_id=$3) AND ($4='' OR r.user_id ILIKE '%'||$4||'%' OR r.id::text=lower($4)) AND ($5='' OR (` + fulfillmentStatusSQL + `)=$5) AND ($6='' OR r.id::text=$6)`
+	args := []any{f.CampaignID, f.Status, user, f.Search, f.FulfillmentStatus, f.RecordID}
 	if err := s.Pool.QueryRow(ctx, "SELECT count(*)"+where, args...).Scan(&out.Total); err != nil {
 		return out, err
 	}
 	args = append(args, f.Limit, f.Offset)
-	rows, err := s.Pool.Query(ctx, "SELECT "+recordColumns+where+" ORDER BY r.created_at DESC,r.id DESC LIMIT $5 OFFSET $6", args...)
+	rows, err := s.Pool.Query(ctx, "SELECT "+recordColumns+where+" ORDER BY r.created_at DESC,r.id DESC LIMIT $7 OFFSET $8", args...)
 	if err != nil {
 		return out, err
 	}
@@ -136,3 +136,11 @@ func (s *Store) Audits(ctx context.Context, f application.Filter) (application.P
 	}
 	return out, rows.Err()
 }
+
+// Keep this expression aligned with Record.RefreshFulfillmentStatus.
+const fulfillmentStatusSQL = `CASE WHEN r.status<>'won' THEN '' WHEN r.claimed_at IS NOT NULL THEN 'completed'
+ WHEN COALESCE(r.fulfillment->>'return_reason','')<>'' THEN 'needs_correction'
+ WHEN r.fulfillment->>'submitted_at' IS NOT NULL THEN 'awaiting_delivery'
+ WHEN EXISTS(SELECT 1 FROM jsonb_array_elements(c.config->'prizes') p,
+ jsonb_array_elements(COALESCE(p->'claim_fields','[]'::jsonb)) f WHERE p->>'id'=r.prize_id::text) THEN 'awaiting_submission'
+ ELSE 'awaiting_delivery' END`

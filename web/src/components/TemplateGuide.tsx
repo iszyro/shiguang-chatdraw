@@ -48,11 +48,25 @@ export const sdkExample = `<!doctype html>
       else throw new Error('当前没有可用的登录方式');
     });
     $('join').onclick = () => run(async () => {
-      $('result').textContent = message(await ChatDraw.participate());
+      const record = await ChatDraw.participate();
+      $('result').textContent = message(record);
+      if (record.status === 'won') ChatDraw.showClaim(record);
     });
     $('records').onclick = () => run(async () => {
       const {items, total} = await ChatDraw.records(0);
-      $('result').textContent = total ? items.map(message).join('；') : '暂无参与记录';
+      $('result').replaceChildren();
+      for (const record of items) {
+        const row = document.createElement('p');
+        row.textContent = message(record);
+        if (record.status === 'won') {
+          const button = document.createElement('button');
+          button.textContent = ChatDraw.claimStatus(record) + ' · 领奖详情';
+          button.onclick = () => ChatDraw.showClaim(record);
+          row.append(button);
+        }
+        $('result').append(row);
+      }
+      if (!total) $('result').textContent = '暂无参与记录';
     });
     $('logout').onclick = () => run(async () => {
       await ChatDraw.logout();
@@ -109,6 +123,26 @@ const methods = [
     "await ChatDraw.records(offset = 0)",
     "Promise<{items: Record[], total: number}>",
     "读取当前用户在本活动的参与记录，每页 20 条；offset 为跳过的记录数，例如下一页传 20。需要登录。",
+  ],
+  [
+    "ChatDraw.showClaim(record)",
+    "void",
+    "为中奖记录打开领奖详情及共享资料表单，完成后只读。",
+  ],
+  [
+    "await ChatDraw.getRecord(recordID)",
+    "Promise<Record>",
+    "读取本人单条最新获奖记录及 fulfillment.revision。共享领奖详情会自动刷新并保留未提交输入。",
+  ],
+  [
+    "ChatDraw.claimStatus(record)",
+    "string",
+    "返回中文领奖状态，例如待提交资料、待发货、已完成。",
+  ],
+  [
+    "await ChatDraw.submitClaim(recordID, values, expectedRevision?)",
+    "Promise<Record>",
+    "提交本人领奖资料，地址字段使用 ID.recipient、ID.phone、ID.address。",
   ],
   [
     "await ChatDraw.campaigns(offset = 0)",
@@ -228,7 +262,7 @@ export function TemplateGuide() {
       <h3>参与记录与错误</h3>
       <p>
         Record 包含
-        id、campaign_id、user_id、status、prize_id、prize_name、created_at、claimed_at。status
+        id、campaign_id、user_id、status、prize_id、prize_name、created_at、claimed_at、fulfillment_status、fulfillment_prize、fulfillment。status
         为 won（中奖）、lost（未中奖）或
         pending（已报名，等待开奖）；未中奖或等待时奖品字段可能为 null。
       </p>

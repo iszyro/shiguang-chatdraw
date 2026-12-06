@@ -2,19 +2,30 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"shiguang-chatdraw/internal/domain/draw"
 )
 
-const recordColumns = `r.id::text,r.campaign_id::text,c.config->>'name',r.user_id,r.idempotency_key,r.status,r.prize_id::text,r.prize_name,r.created_at,r.decided_at,r.claimed_at`
+const inventoryBuckets = 64
+
+const recordColumns = `r.id::text,r.campaign_id::text,c.config->>'name',r.user_id,r.idempotency_key,r.status,r.prize_id::text,r.prize_name,r.created_at,r.decided_at,r.claimed_at,r.fulfillment, (SELECT p FROM jsonb_array_elements(c.config->'prizes') p WHERE p->>'id'=r.prize_id::text)`
 
 type scanner interface{ Scan(...any) error }
 
 func scanRecord(row scanner) (draw.Record, error) {
 	var r draw.Record
-	err := row.Scan(&r.ID, &r.CampaignID, &r.CampaignName, &r.UserID, &r.IdempotencyKey, &r.Status, &r.PrizeID, &r.PrizeName, &r.CreatedAt, &r.DecidedAt, &r.ClaimedAt)
+	var raw, prize []byte
+	err := row.Scan(&r.ID, &r.CampaignID, &r.CampaignName, &r.UserID, &r.IdempotencyKey, &r.Status, &r.PrizeID, &r.PrizeName, &r.CreatedAt, &r.DecidedAt, &r.ClaimedAt, &raw, &prize)
+	if err == nil {
+		err = json.Unmarshal(raw, &r.Fulfillment)
+	}
+	if err == nil && len(prize) > 0 {
+		err = json.Unmarshal(prize, &r.FulfillmentPrize)
+	}
+	r.RefreshFulfillmentStatus()
 	return r, err
 }
 
@@ -50,13 +61,8 @@ func (t *transaction) Record(ctx context.Context, id string) (draw.Record, error
 	}
 	return r, err
 }
-func (t *transaction) MarkClaimed(ctx context.Context, id string) error {
-	_, err := t.tx.Exec(ctx, "UPDATE records SET claimed_at=clock_timestamp() WHERE id=$1", id)
-	return err
-}
-
 func (t *transaction) TakeStock(ctx context.Context, prize string) (bool, error) {
-	start, err := draw.SecureRandom(draw.Buckets)
+	start, err := draw.SecureRandom(inventoryBuckets)
 	if err != nil {
 		return false, err
 	}
@@ -82,4 +88,13 @@ func (t *transaction) TakeStock(ctx context.Context, prize string) (bool, error)
 		return false, draw.ErrBusy
 	}
 	return false, nil
+}
+
+func (t *transaction) SaveFulfillment(ctx context.Context, r draw.Record) error {
+	raw, err := json.Marshal(r.Fulfillment)
+	if err != nil {
+		return err
+	}
+	_, err = t.tx.Exec(ctx, "UPDATE records SET fulfillment=$2,claimed_at=$3 WHERE id=$1", r.ID, raw, r.ClaimedAt)
+	return err
 }

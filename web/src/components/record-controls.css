@@ -1,0 +1,200 @@
+.panel.records-panel {
+  overflow: visible;
+}
+.records-panel .filter-bar {
+  gap: 14px;
+}
+.records-panel .filter-bar > .tabs {
+  margin-right: auto;
+}
+.records-panel .search-box {
+  width: 260px;
+  background: #f6f7fa;
+  border-color: transparent;
+  border-radius: 8px;
+}
+.records-panel .search-box:focus-within {
+  border-color: #d69a88;
+}
+.records-panel button:focus,
+.records-panel button:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.records-panel button:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  background-color: #fff0eb;
+}
+.records-panel .table-scroll {
+  border-radius: 0 0 9px 9px;
+}
+.record-status-picker {
+  position: relative;
+  flex: none;
+}
+.record-status-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  min-width: 158px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  background: #f6f7fa;
+  color: #68768a;
+  font-size: 12px;
+  cursor: pointer;
+}
+.record-status-trigger > svg:first-child {
+  color: #99a3b1;
+}
+.record-status-trigger > span {
+  flex: 1;
+  text-align: left;
+}
+.record-status-trigger > svg:last-child {
+  color: #99a3b1;
+  transition: transform 150ms ease;
+}
+.record-status-trigger .is-open {
+  transform: rotate(180deg);
+}
+.record-status-trigger[aria-expanded="true"] {
+  background: #fff0eb;
+  color: #b85d46;
+}
+.record-status-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 208px;
+  padding: 6px;
+  border: 1px solid #edf0f4;
+  border-radius: 11px;
+  background: white;
+  box-shadow:
+    0 12px 36px #17253614,
+    0 2px 6px #17253606;
+}
+.record-status-menu > p {
+  margin: 5px 9px 7px;
+  font-size: 10px;
+  color: #a1aab7;
+  line-height: 1.7;
+}
+.record-status-menu [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px;
+  border-radius: 6px;
+  color: #647184;
+  font-size: 12px;
+  cursor: pointer;
+}
+.record-status-menu [role="option"] > span:nth-child(2) {
+  flex: 1;
+}
+.record-status-menu [role="option"].is-active {
+  background: #f6f7fa;
+}
+.record-status-menu [role="option"][aria-selected="true"] {
+  background: #fff0eb;
+  color: #b85d46;
+}
+.record-state-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.record-state-dot.awaiting_submission,
+.record-fulfillment-badge.awaiting_submission {
+  color: #929caa;
+}
+.record-state-dot.needs_correction,
+.record-fulfillment-badge.needs_correction {
+  color: #c27b60;
+}
+.record-state-dot.awaiting_delivery,
+.record-fulfillment-badge.awaiting_delivery {
+  color: #b29660;
+}
+.record-state-dot.completed,
+.record-fulfillment-badge.completed {
+  color: #61977c;
+}
+.record-fulfillment-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: #f6f7fa;
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.record-fulfillment-badge.needs_correction {
+  background: #fff1eb;
+}
+.record-fulfillment-badge.awaiting_delivery {
+  background: #fbf7ed;
+}
+.record-fulfillment-badge.completed {
+  background: #eff7f2;
+}
+.records-panel .record-detail-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #bd735e;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.record-detail-action svg {
+  color: #c69585;
+}
+@media (hover: hover) {
+  .record-status-trigger:hover {
+    background: #eef1f5;
+  }
+  .records-panel .record-detail-action:hover {
+    background: #fff0eb;
+  }
+}
+@media (max-width: 760px) {
+  .records-panel .filter-bar {
+    gap: 10px;
+  }
+  .records-panel .filter-bar > .tabs {
+    flex-basis: 100%;
+  }
+  .records-panel .search-box {
+    flex: 1;
+    width: auto;
+    min-width: 110px;
+  }
+  .record-status-trigger {
+    min-width: 142px;
+  }
+  .record-status-menu {
+    left: 0;
+    right: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .record-status-trigger > svg {
+    transition: none;
+  }
+}

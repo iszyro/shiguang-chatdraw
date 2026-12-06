@@ -151,7 +151,7 @@ for (const direction of [3]) {
     expect(keys[0]).toBe(keys[1]);
     await page.getByRole("button", { name: "收下这份心情" }).click();
     await page.getByRole("button", { name: "我的参与记录" }).click();
-    await expect(page.locator("[data-record-list]")).toContainText("已中奖");
+    await expect(page.locator("[data-record-list]")).toContainText("待领取");
     await page.getByRole("button", { name: "关闭记录" }).click();
     expect(
       await page.evaluate(

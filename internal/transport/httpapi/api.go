@@ -58,8 +58,13 @@ func NewWithDesigner(service application.Service, adminKey string, auth *Auth, d
 	mux.HandleFunc("GET /api/admin/campaigns/{id}", a.admin(a.getAdmin))
 	mux.HandleFunc("PUT /api/admin/campaigns/{id}", a.admin(a.save))
 	mux.HandleFunc("POST /api/admin/campaigns/{id}/{action}", a.admin(a.transition))
+	mux.HandleFunc("GET /api/admin/records/{id}", a.admin(a.recordAdmin))
+	mux.HandleFunc("GET /api/v1/me/records/{id}", a.handle(a.recordUser))
 	mux.HandleFunc("GET /api/admin/records", a.admin(a.recordsAdmin))
 	mux.HandleFunc("POST /api/admin/records/{id}/claim", a.admin(a.claim))
+	mux.HandleFunc("POST /api/admin/records/{id}/fulfillment", a.admin(a.fulfillmentAdmin))
+	mux.HandleFunc("PUT /api/admin/campaigns/{id}/prize-instructions", a.admin(a.prizeInstructions))
+	mux.HandleFunc("POST /api/v1/me/records/{id}/claim", a.handle(a.fulfillmentUser))
 	mux.HandleFunc("GET /api/admin/audits", a.admin(a.audits))
 	mux.HandleFunc("GET /api/v1/campaigns/{id}", a.handle(a.getPublic))
 	mux.HandleFunc("GET /api/v1/campaigns", a.handle(a.publicCampaigns))
@@ -146,6 +151,8 @@ func (a *API) respondError(w http.ResponseWriter, err error) {
 		writeError(w, 409, "campaign_closed", "活动尚未开始、已暂停或已结束")
 	case errors.Is(err, draw.ErrLimit):
 		writeError(w, 409, "participation_limit", "已达到本活动的参与次数上限")
+	case errors.Is(err, draw.ErrConflict):
+		writeError(w, 409, "record_changed", "领奖资料或交付状态已更新，请重新核对后操作")
 	case errors.Is(err, draw.ErrState):
 		writeError(w, 409, "invalid_state", "当前状态不允许此操作；已发布的规则不可修改")
 	case errors.Is(err, draw.ErrBusy), errors.Is(err, context.DeadlineExceeded):
@@ -163,7 +170,7 @@ func (a *API) respondError(w http.ResponseWriter, err error) {
 }
 func filter(r *http.Request) (application.Filter, error) {
 	q := r.URL.Query()
-	f := application.Filter{CampaignID: q.Get("campaign_id"), Status: q.Get("status"), Search: q.Get("search"), Limit: 20}
+	f := application.Filter{CampaignID: q.Get("campaign_id"), Status: q.Get("status"), Search: q.Get("search"), FulfillmentStatus: q.Get("fulfillment_status"), Limit: 20}
 	if f.CampaignID != "" && !uuidPattern.MatchString(f.CampaignID) {
 		return f, draw.ErrInvalid
 	}
@@ -302,7 +309,13 @@ func (a *API) records(w http.ResponseWriter, r *http.Request, user string) error
 	return e
 }
 func (a *API) claim(w http.ResponseWriter, r *http.Request) error {
-	e := a.service.Claim(r.Context(), r.PathValue("id"), "admin")
+	var input struct {
+		ExpectedRevision *int64 `json:"expected_revision"`
+	}
+	if e := decode(w, r, &input); e != nil {
+		return e
+	}
+	e := a.service.Claim(r.Context(), r.PathValue("id"), "admin", input.ExpectedRevision)
 	if e == nil {
 		respond(w, 200, map[string]bool{"ok": true})
 	}

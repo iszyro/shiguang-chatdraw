@@ -1,0 +1,485 @@
+/* Prize settings use the existing admin palette, with fill instead of selection outlines. */
+#editor-panel-prizes {
+  --claim-ink: #344155;
+  --claim-muted: #86909f;
+  --claim-line: #e9ecf1;
+  --claim-surface: #f6f7fa;
+  --claim-accent: var(--coral, #ed795e);
+  scrollbar-width: thin;
+  scrollbar-color: #cbd2dc transparent;
+  scrollbar-gutter: stable;
+}
+#editor-panel-prizes::-webkit-scrollbar,
+#editor-panel-prizes textarea::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+#editor-panel-prizes::-webkit-scrollbar-thumb,
+#editor-panel-prizes textarea::-webkit-scrollbar-thumb {
+  background: #cbd2dc;
+  border: 0;
+  border-radius: 8px;
+}
+#editor-panel-prizes::-webkit-scrollbar-track {
+  background: transparent;
+}
+#editor-panel-prizes button:focus,
+#editor-panel-prizes button:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+#editor-panel-prizes button:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  background-color: #fff0eb;
+}
+#editor-panel-prizes .prize-editor {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#editor-panel-prizes .prize-item {
+  padding: 20px;
+  gap: 18px 16px;
+  margin-bottom: 18px;
+  border-color: var(--claim-line);
+  border-radius: 12px;
+  align-items: start;
+}
+#editor-panel-prizes .prize-row.header {
+  margin: 0 20px 10px 108px;
+  color: var(--claim-muted);
+  font-size: 12px;
+}
+#editor-panel-prizes .prize-item > .prize-row {
+  align-self: center;
+}
+#editor-panel-prizes .claim-editor {
+  grid-column: 1/-1;
+  width: 100%;
+  min-width: 0;
+  padding: 22px 0 0;
+  border-top: 1px solid var(--claim-line);
+  color: var(--claim-ink);
+}
+#editor-panel-prizes .claim-methods {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0 0 20px;
+}
+#editor-panel-prizes .claim-methods legend {
+  margin: 0 0 10px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+#editor-panel-prizes .claim-method-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+#editor-panel-prizes .claim-method {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 76px;
+  padding: 14px 12px;
+  margin: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--claim-surface);
+  color: #64748b;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+#editor-panel-prizes .claim-method input,
+#editor-panel-prizes .claim-required input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  opacity: 0;
+  border: 0;
+  box-shadow: none;
+}
+#editor-panel-prizes .claim-method-icon {
+  display: flex;
+  flex: none;
+  color: #8491a2;
+}
+#editor-panel-prizes .claim-method-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+#editor-panel-prizes .claim-method strong {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.5;
+}
+#editor-panel-prizes .claim-method small {
+  color: #8c96a5;
+  font-size: 11px;
+  line-height: 1.6;
+  font-weight: 400;
+  text-wrap: pretty;
+}
+#editor-panel-prizes .claim-method-dot {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: transparent;
+}
+#editor-panel-prizes .claim-method:has(input:checked) {
+  background: #fff0eb;
+  color: #b85d46;
+}
+#editor-panel-prizes .claim-method:has(input:checked) .claim-method-icon {
+  color: var(--claim-accent);
+}
+#editor-panel-prizes .claim-method:has(input:checked) .claim-method-dot {
+  background: var(--claim-accent);
+}
+#editor-panel-prizes .claim-method:has(input:focus-visible) strong {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#editor-panel-prizes .claim-control {
+  display: block;
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  color: #68768a;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+#editor-panel-prizes .claim-optional {
+  margin-left: 4px;
+  color: #a4adba;
+  font-size: 11px;
+  font-weight: 400;
+}
+#editor-panel-prizes .claim-control > input,
+#editor-panel-prizes .claim-control > textarea,
+#editor-panel-prizes .claim-select-wrap {
+  display: block;
+  margin-top: 7px;
+}
+#editor-panel-prizes .claim-control input,
+#editor-panel-prizes .claim-control textarea,
+#editor-panel-prizes .claim-control select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #e6eaf0;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--claim-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  box-shadow: none;
+  transition: border-color 150ms ease;
+}
+#editor-panel-prizes .claim-control input::placeholder,
+#editor-panel-prizes .claim-control textarea::placeholder {
+  color: #acb4c0;
+}
+#editor-panel-prizes .claim-control textarea {
+  min-height: 78px;
+  resize: vertical;
+}
+#editor-panel-prizes .claim-control input:focus,
+#editor-panel-prizes .claim-control textarea:focus,
+#editor-panel-prizes .claim-control select:focus {
+  border-color: #d69a88;
+  outline: 0;
+  box-shadow: none;
+}
+#editor-panel-prizes .claim-select-wrap {
+  position: relative;
+}
+#editor-panel-prizes .claim-select-wrap select {
+  appearance: none;
+  padding-right: 34px;
+  cursor: pointer;
+}
+#editor-panel-prizes .claim-select-wrap svg {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #98a3b1;
+  pointer-events: none;
+}
+#editor-panel-prizes .claim-fields-section {
+  margin-top: 24px;
+}
+#editor-panel-prizes .claim-fields-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+#editor-panel-prizes .claim-fields-heading h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--claim-ink);
+  font-weight: 550;
+}
+#editor-panel-prizes .claim-fields-heading h4 span {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: #f0f2f6;
+  color: #8a96a6;
+  font-size: 10px;
+  font-weight: 500;
+}
+#editor-panel-prizes .claim-fields-heading p {
+  margin: 5px 0 0;
+  color: #99a3b1;
+  font-size: 11px;
+  line-height: 1.7;
+}
+#editor-panel-prizes .claim-add-field {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: #fff0eb;
+  color: #b85d46;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+#editor-panel-prizes .claim-add-field:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#editor-panel-prizes .claim-fields-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 17px 14px;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+#editor-panel-prizes .claim-empty-mark {
+  margin-top: 6px;
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: #b2bfba;
+}
+#editor-panel-prizes .claim-fields-empty p {
+  margin: 0;
+  color: #788598;
+  font-size: 12px;
+  line-height: 1.6;
+}
+#editor-panel-prizes .claim-fields-empty small {
+  display: block;
+  margin-top: 3px;
+  color: #a2abb7;
+  font-size: 11px;
+  line-height: 1.7;
+}
+#editor-panel-prizes .claim-field-row {
+  display: block;
+  padding: 18px 0;
+  border-bottom: 1px solid #eef1f5;
+}
+#editor-panel-prizes .claim-field-row:last-child {
+  padding-bottom: 8px;
+  border-bottom: 0;
+}
+#editor-panel-prizes .claim-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+#editor-panel-prizes .claim-field-number {
+  color: #94a0b0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+#editor-panel-prizes .claim-field-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#editor-panel-prizes .claim-required {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 400;
+  color: #8a96a6;
+  cursor: pointer;
+}
+#editor-panel-prizes .claim-required-track {
+  position: relative;
+  width: 26px;
+  height: 15px;
+  border-radius: 20px;
+  background: #dce2e9;
+  transition: background 150ms ease;
+}
+#editor-panel-prizes .claim-required-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 150ms ease;
+}
+#editor-panel-prizes .claim-required:has(input:checked) .claim-required-track {
+  background: var(--claim-accent);
+}
+#editor-panel-prizes
+  .claim-required:has(input:checked)
+  .claim-required-track::after {
+  transform: translateX(11px);
+}
+#editor-panel-prizes .claim-required:has(input:focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#editor-panel-prizes .claim-delete-field {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #a8b1be;
+  cursor: pointer;
+}
+#editor-panel-prizes .claim-field-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px;
+  gap: 12px 16px;
+}
+#editor-panel-prizes .claim-field-hint {
+  grid-column: 1/-1;
+}
+#editor-panel-prizes .claim-schema-note {
+  margin: 14px 0 0;
+  color: #a4adba;
+  font-size: 11px;
+  line-height: 1.7;
+}
+@media (hover: hover) {
+  #editor-panel-prizes .claim-method:hover {
+    background: #eef1f5;
+  }
+  #editor-panel-prizes .claim-method:has(input:checked):hover {
+    background: #fce8e0;
+  }
+  #editor-panel-prizes .claim-add-field:not(:disabled):hover {
+    background: #fce4da;
+  }
+  #editor-panel-prizes .claim-delete-field:hover {
+    background: #fff0eb;
+    color: #ca6950;
+  }
+}
+@media (max-width: 600px) {
+  #editor-panel-prizes .prize-item {
+    padding: 14px;
+    gap: 14px 10px;
+  }
+  #editor-panel-prizes .prize-row.header {
+    display: none;
+  }
+  #editor-panel-prizes .claim-editor {
+    padding-top: 18px;
+  }
+  #editor-panel-prizes .claim-method-options {
+    gap: 5px;
+  }
+  #editor-panel-prizes .claim-method {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 82px;
+    padding: 12px 9px;
+  }
+  #editor-panel-prizes .claim-method small {
+    display: none;
+  }
+  #editor-panel-prizes .claim-method strong {
+    font-size: 12px;
+  }
+  #editor-panel-prizes .claim-fields-heading {
+    align-items: flex-start;
+    gap: 8px;
+  }
+  #editor-panel-prizes .claim-fields-heading p {
+    max-width: 135px;
+  }
+  #editor-panel-prizes .claim-add-field {
+    padding: 7px 8px;
+    font-size: 11px;
+  }
+  #editor-panel-prizes .claim-field-controls {
+    grid-template-columns: minmax(0, 1fr) 114px;
+    gap: 12px 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #editor-panel-prizes .claim-editor * {
+    transition: none;
+  }
+}
+
+@supports selector(::-webkit-scrollbar) {
+  #editor-panel-prizes,
+  #editor-panel-prizes textarea {
+    scrollbar-width: auto;
+  }
+}
+
+/* The native control covers its entire visible label for mouse and touch. */
+#editor-panel-prizes .claim-method input,
+#editor-panel-prizes .claim-required input {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  cursor: pointer;
+}

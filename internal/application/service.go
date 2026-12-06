@@ -26,9 +26,9 @@ type Page[T any] struct {
 	ServerTime *time.Time `json:"server_time,omitempty"`
 }
 type Filter struct {
-	CampaignID, Status, Search string
-	Limit, Offset              int
-	PublicOnly                 bool
+	CampaignID, Status, Search, FulfillmentStatus, RecordID string
+	Limit, Offset                                           int
+	PublicOnly                                              bool
 }
 type Day struct {
 	Date    string `json:"date"`
@@ -78,7 +78,7 @@ type Transaction interface {
 	TakeStock(context.Context, string) (bool, error)
 	InsertRecord(context.Context, draw.Record) error
 	Record(context.Context, string) (draw.Record, error)
-	MarkClaimed(context.Context, string) error
+	SaveFulfillment(context.Context, draw.Record) error
 	PendingRecords(context.Context, string, func(string) error) error
 	LosePending(context.Context, string) error
 	Award(context.Context, []string, draw.Prize) error
@@ -318,6 +318,8 @@ func (s Service) Participate(ctx context.Context, id, user, key string, mode dra
 				}
 				if ok {
 					r.Status, r.PrizeID, r.PrizeName = "won", &p.ID, &p.Name
+					r.FulfillmentPrize = &p
+					r.RefreshFulfillmentStatus()
 				}
 			}
 		}
@@ -326,21 +328,8 @@ func (s Service) Participate(ctx context.Context, id, user, key string, mode dra
 	return r, err
 }
 
-func (s Service) Claim(ctx context.Context, id, actor string) error {
-	return s.Store.Transaction(ctx, func(tx Transaction) error {
-		r, err := tx.Record(ctx, id)
-		if err != nil {
-			return err
-		}
-		if r.Status != "won" {
-			return draw.ErrState
-		}
-		if r.ClaimedAt != nil {
-			return nil
-		}
-		if err = tx.MarkClaimed(ctx, id); err != nil {
-			return err
-		}
-		return tx.Audit(ctx, actor, "record.claim", id)
-	})
+// Claim is retained as the onsite fulfillment operation; it cannot bypass claim validation.
+func (s Service) Claim(ctx context.Context, id, actor string, revision *int64) error {
+	_, err := s.UpdateFulfillment(ctx, id, "", actor, ClaimAction{Action: "complete", ExpectedRevision: revision})
+	return err
 }

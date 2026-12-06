@@ -68,13 +68,10 @@ func (t *useCaseTx) UseQuota(_ context.Context, _, _ string, limit int) error {
 	t.quota++
 	return nil
 }
-func (t *useCaseTx) TakeStock(context.Context, string) (bool, error)     { return t.stock, t.stockErr }
-func (t *useCaseTx) InsertRecord(_ context.Context, r draw.Record) error { t.record = r; return nil }
-func (t *useCaseTx) Record(context.Context, string) (draw.Record, error) { return t.record, nil }
-func (t *useCaseTx) MarkClaimed(context.Context, string) error {
-	t.record.ClaimedAt = &t.now
-	return nil
-}
+func (t *useCaseTx) TakeStock(context.Context, string) (bool, error)        { return t.stock, t.stockErr }
+func (t *useCaseTx) InsertRecord(_ context.Context, r draw.Record) error    { t.record = r; return nil }
+func (t *useCaseTx) Record(context.Context, string) (draw.Record, error)    { return t.record, nil }
+func (t *useCaseTx) SaveFulfillment(_ context.Context, r draw.Record) error { t.record = r; return nil }
 func (t *useCaseTx) Audit(_ context.Context, _, action, _ string) error {
 	t.audits = append(t.audits, action)
 	return nil
@@ -201,12 +198,13 @@ func TestCampaignLifecycleAndPublishedRules(t *testing.T) {
 func TestClaimIsIdempotentAndRequiresWinningRecord(t *testing.T) {
 	s, tx := testUseCase()
 	tx.record = draw.Record{ID: "record", Status: "lost"}
-	if err := s.Claim(context.Background(), "record", "admin"); !errors.Is(err, draw.ErrState) {
+	if err := s.Claim(context.Background(), "record", "admin", new(int64)); !errors.Is(err, draw.ErrState) {
 		t.Fatal(err)
 	}
 	tx.record.Status = "won"
+	tx.record.PrizeID = &tx.campaign.Prizes[0].ID
 	for range 2 {
-		if err := s.Claim(context.Background(), "record", "admin"); err != nil {
+		if err := s.Claim(context.Background(), "record", "admin", new(int64)); err != nil {
 			t.Fatal(err)
 		}
 	}

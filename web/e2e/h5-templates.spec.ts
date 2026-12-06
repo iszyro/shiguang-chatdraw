@@ -9,6 +9,7 @@ test.skip(
 test("template editor starts empty and previews default interactions without live requests", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1920, height: 1400 });
   const errors: string[] = [];
   const liveRequests: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -34,12 +35,15 @@ test("template editor starts empty and previews default interactions without liv
   await expect(preview.locator("[data-campaign-name]")).toHaveText(
     "模拟预览验证",
   );
-  await preview.locator(".footer [data-participate]").click();
+  await preview.locator(".footer [data-participate]").press("Enter");
   await expect(
     preview.getByRole("dialog", { name: "先认识一下你" }),
   ).toBeVisible();
   await preview.getByRole("button", { name: "使用体验账号登录" }).click();
-  await preview.locator(".footer [data-participate]").click();
+  await expect(
+    preview.getByRole("dialog", { name: "先认识一下你" }),
+  ).toBeHidden();
+  await preview.locator(".footer [data-participate]").press("Enter");
   await expect(
     preview.getByRole("dialog", { name: "这份幸运属于你" }),
   ).toBeVisible();
@@ -51,9 +55,12 @@ test("template editor starts empty and previews default interactions without liv
   await expect(preview.locator(".footer [data-participate]")).toHaveText(
     "登录并参与",
   );
-  await preview.locator(".footer [data-participate]").click();
+  await preview.locator(".footer [data-participate]").press("Enter");
   await preview.getByRole("button", { name: "使用体验账号登录" }).click();
-  await preview.locator(".footer [data-participate]").click();
+  await expect(
+    preview.getByRole("dialog", { name: "先认识一下你" }),
+  ).toBeHidden();
+  await preview.locator(".footer [data-participate]").press("Enter");
   await expect(
     preview.getByRole("dialog", { name: "谢谢你的参与" }),
   ).toBeVisible();
@@ -72,9 +79,12 @@ test("template editor starts empty and previews default interactions without liv
   await expect(preview.locator(".footer [data-participate]")).toHaveText(
     "登录并参与",
   );
-  await preview.locator(".footer [data-participate]").click();
+  await preview.locator(".footer [data-participate]").press("Enter");
   await preview.getByRole("button", { name: "使用体验账号登录" }).click();
-  await preview.locator(".footer [data-participate]").click();
+  await expect(
+    preview.getByRole("dialog", { name: "先认识一下你" }),
+  ).toBeHidden();
+  await preview.locator(".footer [data-participate]").press("Enter");
   await expect(preview.getByRole("dialog", { name: "报名成功" })).toBeVisible();
   expect(liveRequests).toEqual([]);
   expect(errors).toEqual([]);
@@ -208,6 +218,7 @@ test("workspace automatically previews edits and scenarios while preserving the 
   await page.getByRole("tab", { name: "奖品配置", exact: true }).click();
   await page.getByLabel("奖品 1 名称").fill("礼盒");
   await page.getByRole("tab", { name: "页面模板", exact: true }).click();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
   const source = page.getByLabel("模板 HTML");
   const html =
     '<!doctype html><html><head><script src="/h5/v1/sdk.js"></script><title>{{.Campaign.Name}}</title></head><body><h1>{{.Campaign.Name}}</h1></body></html>';
@@ -218,6 +229,7 @@ test("workspace automatically previews edits and scenarios while preserving the 
   await expect(
     page.getByText("campaign.design", { exact: true }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "预览", exact: true }).click();
   await expect(page.locator(".template-phone-statusbar")).toBeVisible();
   await expect(frame.locator("style[data-preview-scrollbars]")).toHaveCount(1);
   const phoneScreen = await page
@@ -233,11 +245,14 @@ test("workspace automatically previews edits and scenarios while preserving the 
     (await page.locator(".template-preview-header").boundingBox())!.height,
   ).toBeLessThanOrEqual(52);
 
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
   await source.fill(html.replace("<h1>", "<h1>已编辑 "));
   await expect(frame.locator("h1")).toHaveText("已编辑 工作台验证");
   await source.fill(html.replace("<h1>", "{{if}}<h1>"));
+  await page.getByRole("tab", { name: "预览", exact: true }).click();
   await expect(page.locator(".template-preview-error")).toBeVisible();
   await expect(frame.locator("h1")).toHaveText("已编辑 工作台验证");
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
   await source.fill(html.replace("<h1>", "<h1>已编辑 "));
   await expect(page.locator(".template-preview-error")).toHaveCount(0);
   await expect(
@@ -247,10 +262,11 @@ test("workspace automatically previews edits and scenarios while preserving the 
   await page.getByRole("button", { name: "撤销模板替换", exact: true }).click();
   await expect(source).toHaveValue(html.replace("<h1>", "<h1>已编辑 "));
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "模板", exact: true }).click();
   await expect(
-    page.getByRole("tab", { name: "模板代码", exact: true }),
+    page.getByRole("tab", { name: "源码", exact: true }),
   ).toBeVisible();
-  await page.getByRole("tab", { name: "页面预览", exact: true }).click();
+  await page.getByRole("tab", { name: "预览", exact: true }).click();
   await expect(page.locator(".template-preview-panel")).toBeVisible();
   await expect(source).toBeHidden();
   await expect(frame.locator("h1")).toHaveText("已编辑 工作台验证");
@@ -259,11 +275,11 @@ test("workspace automatically previews edits and scenarios while preserving the 
     .evaluate((el) => ({ height: el.clientHeight, width: el.clientWidth }));
   expect(viewport.width).toBeGreaterThan(250);
   expect(viewport.height).toBeGreaterThan(200);
-  await page.getByRole("tab", { name: "模板代码", exact: true }).click();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
   await expect(source).toBeVisible();
   await page.setViewportSize({ width: 320, height: 640 });
   expect((await source.boundingBox())!.height).toBeGreaterThanOrEqual(160);
-  await page.getByRole("tab", { name: "页面预览", exact: true }).click();
+  await page.getByRole("tab", { name: "预览", exact: true }).click();
   const phone = await page.locator(".template-phone").boundingBox();
   const canvas = await page.locator(".template-preview-canvas").boundingBox();
   expect(phone!.y).toBeGreaterThanOrEqual(canvas!.y);
@@ -297,6 +313,7 @@ test("live preview updates without timers and ignores an older response", async 
   await page.getByRole("tab", { name: "奖品配置", exact: true }).click();
   await page.getByLabel("奖品 1 名称").fill("礼盒");
   await page.getByRole("tab", { name: "页面模板", exact: true }).click();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
   const source = page.getByLabel("模板 HTML");
   const frame = page.frameLocator('iframe[title="H5 模拟预览"]');
   const html = (name: string) =>
@@ -357,10 +374,12 @@ test("incomplete draft renders live and only the phone document scrolls", async 
   await page.goto("/");
   await page.getByRole("button", { name: "创建抽奖活动", exact: true }).click();
   await page.getByRole("tab", { name: "页面模板", exact: true }).click();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
   const source = page.getByLabel("模板 HTML");
   await source.fill(
     "<!doctype html><html><head><style>body{min-height:3000px}</style></head><body><h1>{{.Campaign.Name}}</h1>{{range .Campaign.Prizes}}<p>{{.Name}}</p>{{end}}</body></html>",
   );
+  await page.getByRole("tab", { name: "预览", exact: true }).click();
   const frame = page.frameLocator('iframe[title="H5 模拟预览"]');
   await expect(frame.locator("h1")).toHaveText("预览活动");
   await expect(frame.locator("p")).toHaveText("示例奖品 1");
@@ -380,7 +399,8 @@ test("incomplete draft renders live and only the phone document scrolls", async 
   ]) {
     await page.setViewportSize(viewport);
     if (viewport.width <= 900)
-      await page.getByRole("tab", { name: "页面预览", exact: true }).click();
+      await page.getByRole("tab", { name: "模板", exact: true }).click();
+    await page.getByRole("tab", { name: "预览", exact: true }).click();
     await expect(async () => {
       const geometry = await page
         .locator(".template-preview-canvas")
@@ -431,6 +451,7 @@ test.describe("phone gesture preview", () => {
   test("mouse drags scroll the document and nested panels without clicking, and touch stays native", async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1920, height: 1400 });
     await page.addInitScript((key) => {
       if (window === window.top)
         sessionStorage.setItem("shiguang-chatdraw-admin-key", key);
@@ -440,11 +461,13 @@ test.describe("phone gesture preview", () => {
       .getByRole("button", { name: "创建抽奖活动", exact: true })
       .click();
     await page.getByRole("tab", { name: "页面模板", exact: true }).click();
+    await page.getByRole("tab", { name: "源码", exact: true }).click();
     await page
       .getByLabel("模板 HTML")
       .fill(
         `<!doctype html><html><head><style>body{margin:0;min-height:4000px;scroll-behavior:smooth}#scrollbox{height:180px;overflow:auto}#inner{height:1600px}#drag-button{height:120px;width:100%;display:block}#click-button{height:48px;width:100%}</style></head><body><div id="scrollbox"><div id="inner">内部滚动区域</div></div><button id="click-button" onclick="document.getElementById('count').textContent=Number(document.getElementById('count').textContent)+1">点击测试</button><output id="count">0</output><button id="drag-button" onclick="document.getElementById('count').textContent='意外点击'">从按钮处拖动</button><p>向上拖动浏览页面</p></body></html>`,
       );
+    await page.getByRole("tab", { name: "预览", exact: true }).click();
     const frame = page.frameLocator('iframe[title="H5 模拟预览"]');
     await expect(frame.locator("#count")).toHaveText("0");
     await expect(frame.locator("html")).toHaveCSS("scrollbar-width", "none");
@@ -513,6 +536,7 @@ test.describe("phone gesture preview", () => {
 test("SDK guide example runs with one explicit script and static templates receive none", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1920, height: 1400 });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript((key) => {
@@ -522,6 +546,7 @@ test("SDK guide example runs with one explicit script and static templates recei
   await page.goto("/");
   await page.getByRole("button", { name: "创建抽奖活动", exact: true }).click();
   await page.getByRole("tab", { name: "页面模板", exact: true }).click();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
   await page.locator(".template-syntax > summary").click();
   const guide = page.getByRole("region", { name: "模板与 SDK 使用说明" });
   await expect(
@@ -538,17 +563,29 @@ test("SDK guide example runs with one explicit script and static templates recei
     .innerText();
   expect(example).toContain('<script src="/h5/v1/sdk.js"></script>');
   await page.locator(".template-syntax > summary").click();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
   const source = page.getByLabel("模板 HTML");
   await expect(source).toHaveValue("");
   await source.fill(example);
+  await page.getByRole("tab", { name: "预览", exact: true }).click();
   const frame = page.frameLocator('iframe[title="H5 模拟预览"]');
   await expect(frame.locator("h1")).toHaveText("预览活动");
   await expect(frame.locator('script[src="/h5/v1/sdk.js"]')).toHaveCount(1);
   await frame.getByRole("button", { name: "登录", exact: true }).click();
   await frame.getByRole("button", { name: "立即抽奖", exact: true }).click();
-  await expect(frame.locator("#result")).toHaveText("恭喜获得 示例奖品 1");
+  await expect(frame.locator("#result")).toContainText("恭喜获得 示例奖品 1");
+  if (await frame.getByRole("dialog", { name: "奖品领奖" }).isVisible())
+    await frame
+      .getByRole("dialog", { name: "奖品领奖" })
+      .getByRole("button", { name: "关闭", exact: true })
+      .click();
   await frame.getByRole("button", { name: "我的记录", exact: true }).click();
-  await expect(frame.locator("#result")).toHaveText("恭喜获得 示例奖品 1");
+  await expect(frame.locator("#result")).toContainText("恭喜获得 示例奖品 1");
+  if (await frame.getByRole("dialog", { name: "奖品领奖" }).isVisible())
+    await frame
+      .getByRole("dialog", { name: "奖品领奖" })
+      .getByRole("button", { name: "关闭", exact: true })
+      .click();
   await frame.getByRole("button", { name: "退出登录", exact: true }).click();
   await expect(frame.locator("#result")).toHaveText("已退出登录");
   await page.getByLabel("模拟抽奖结果").selectOption("lost");
@@ -567,6 +604,7 @@ test("SDK guide example runs with one explicit script and static templates recei
   await frame.getByRole("button", { name: "登录", exact: true }).click();
   await frame.getByRole("button", { name: "报名活动", exact: true }).click();
   await expect(frame.locator("#result")).toHaveText("报名成功，等待开奖");
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
   await source.fill(
     "<!doctype html><html><head></head><body><h1>纯静态模板</h1></body></html>",
   );

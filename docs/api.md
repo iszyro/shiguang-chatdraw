@@ -25,8 +25,12 @@
 | POST | `/api/admin/campaigns/{id}/pause` | 暂停新参与；不会取消定时开奖 |
 | POST | `/api/admin/campaigns/{id}/resume` | 在活动尚未结束时恢复 |
 | POST | `/api/admin/campaigns/{id}/close` | 手动结束即时活动；定时活动由 worker 结算后结束 |
-| GET | `/api/admin/records` | 参与记录分页，支持 `campaign_id`、`status`、`search`（用户 ID） |
-| POST | `/api/admin/records/{id}/claim` | 核销中奖记录，重复操作安全 |
+| GET | `/api/admin/records` | 参与记录分页，支持 `campaign_id`、`status`、`fulfillment_status`、`search`（用户 ID 或完整获奖记录编号） |
+| GET | `/api/admin/records/{id}` | 获取单条获奖记录及最新资料版本 |
+| GET | `/api/v1/me/records/{id}` | 获取本人单条记录，其他用户返回 404 |
+| POST | `/api/admin/records/{id}/claim` | 现场核销，校验领奖资料，重复操作安全 |
+| POST | `/api/admin/records/{id}/fulfillment` | 退回资料、完成交付、更正交付信息 |
+| PUT | `/api/admin/campaigns/{id}/prize-instructions` | 修改奖品领奖说明 |
 | GET | `/api/admin/audits` | 审计记录分页 |
 
 分页统一使用 `limit`（默认 20，1～100）和 `offset`（默认 0，上限 1000000）。返回：
@@ -195,3 +199,61 @@ data: {"type":"result","message":"已调整为滑动卡片","html":"完整的 HT
 公开活动页面 `GET/HEAD /h5/campaigns/{id}` 直接读取发布时生成的 HTML 文件，不查询数据库；缺失文件返回 404，磁盘读取失败返回 503。`?download=1` 返回同一 HTML 文件下载。`/h5` 为活动入口，`/h5/preview` 为管理台使用的隔离预览容器，不接收真实参与请求。
 
 模板语法、SDK 接口与迁移说明见 [H5 活动模板](h5-templates.md)。
+
+## 领奖与交付
+
+奖品支持 `delivery_method`：`shipping`（快递）、`online`（线上交付）、`onsite`（现场领取，默认）。`claim_instructions` 是领奖说明，最多 4000 字节。`claim_fields` 最多 20 项，例如：
+
+```json
+{
+  "delivery_method": "shipping",
+  "claim_instructions": "请填写可收件的地址",
+  "claim_fields": [
+    {"id":"recipient","label":"收货地址","type":"address","required":true,"hint":"请包含详细门牌号"}
+  ]
+}
+```
+
+字段类型为 `text`、`textarea`、`phone`、`email`、`address`。ID 在同一奖品内唯一，只允许 1～64 位字母、数字、下划线和连字符；名称必填，最长 200 字节，提示最长 500 字节。地址由收件人、手机号、详细地址组成，不使用省市区联动。选填地址一旦填写任何部分，三个部分均须填写完整。字段和交付方式发布后锁定；说明可通过 `PUT /api/admin/campaigns/{id}/prize-instructions` 修改，请求 `{"prize_id":"奖品ID","instructions":"新说明"}`。
+
+中奖记录返回 `fulfillment_prize`（对应奖品配置）、`fulfillment_status` 和 `fulfillment`。抽奖结果 `status=won` 不因领奖变化。领奖状态为：
+
+| 值 | 含义 |
+| --- | --- |
+| `awaiting_submission` | 待提交资料 |
+| `needs_correction` | 主办方已退回，待补充资料 |
+| `awaiting_delivery` | 待发货、待交付或待领取，按交付方式展示 |
+| `completed` | 已完成，现场领取显示已领取 |
+
+无字段奖品直接待交付；有字段奖品必须先提交，即使字段均为选填。活动结束不影响领奖和交付，无自动过期或库存回补。记录查询支持独立的 `fulfillment_status` 筛选，与开奖结果 `status` 筛选叠加使用。
+
+用户通过 `POST /api/v1/me/records/{id}/claim` 提交或修改本人资料，沿用会话 Cookie 与同源校验：
+
+```json
+{"values":{"recipient.recipient":"张三","recipient.phone":"13800138000","recipient.address":"上海市测试路1号"}}
+```
+
+普通字段以字段 ID 为键；地址字段使用 `<ID>.recipient`、`<ID>.phone`、`<ID>.address`。每个值最长 4000 字节，手机号和邮箱有基本格式校验，拒绝未配置的字段。交付前可修改，完成后锁定。提交成功清除退回原因。访问其他用户的记录返回 404。
+
+主办方通过 `POST /api/admin/records/{id}/fulfillment` 操作，成功返回更新后的完整记录：
+
+- 退回：`{"action":"return","expected_revision":1,"reason":"请补充门牌号"}`；必须已提交且未完成，原因必填且不超过 2000 字节。
+- 快递完成：`{"action":"complete","expected_revision":3,"delivery":{"carrier":"顺丰","tracking_number":"SF123"}}`；物流公司、单号均必填，各不超过 200 字节，录入后直接完成，无需用户确认收货。
+- 线上完成：`{"action":"complete","expected_revision":3,"delivery":{"content":"兑换码或领取链接"}}`；内容必填且不超过 8000 字节，仅获奖本人和后台可见。
+- 现场核销：`{"action":"complete","expected_revision":3}`；主办方核对用户获奖记录后操作，无二维码或核销码。
+- 完成后更正：`{"action":"correct","expected_revision":4,"delivery":{"carrier":"顺丰","tracking_number":"正确单号"}}`；线上同理。保留首次完成时间和此前交付内容，不能撤销完成。现场领取没有可更正的交付字段。
+
+退回中的记录不可交付。重复提交相同完成信息不会重复记账；完成后更换交付信息必须使用 `correct`。旧的管理 `/claim` 路径只适用于无需填写交付内容的现场核销，执行相同资料校验，不能绕过新流程。
+
+`fulfillment` 包含 `values`、`submitted_at`、`return_reason`、`delivery`、`history`。历史按操作顺序记录时间、操作人和动作，交付、更正历史包含当时的交付信息。业务更新与 `record.submit/return/complete/correct` 审计在同一事务中提交，记录行锁串行处理资料和交付更新。用户查询仅返回本人记录；公开活动不包含领奖资料。管理台普通 CSV 导出包含领奖状态，排除个人资料、交付内容和操作历史。
+
+
+### 资料版本与交付核对
+
+`fulfillment.revision` 是记录版本，从 0 开始，每次提交、退回、完成或更正后递增。主办方必须先读取记录，核对资料，再在所有交付操作（包括退回、更正、原 `/claim` 核销接口）中传入 `expected_revision`。上文示例数字仅作示意，应使用实际读取的版本；省略返回 400。版本变化返回 HTTP 409、`error.code=record_changed`，不修改记录和审计。后台刷新最新资料、保留已填写的交付内容，要求重新查看确认摘要后操作。即使旧版和新版提交发生于同一时间，递增版本也能发现冲突。
+
+上一次完成请求因网络重试而重复提交时，若版本恰为完成前版本、最后操作仍为完成且交付内容完全相同，则返回同一完成结果，不重复记录；更正后的旧完成请求不能覆盖新结果。
+
+用户提交接口也支持可选 `expected_revision`，SDK 共享表单会携带当前版本，防止多页面或多设备使用过期资料覆盖更新。单条记录读取沿用管理密钥或用户会话鉴权。后台 `search` 支持按完整记录编号精确匹配（忽略字母大小写），个人详情展示完整编号并提供复制入口。
+
+管理台版本一致时，点击“保存交付并完成”或“确认领取并核销”直接完成，不再二次确认。只有提交时发现版本变化，才刷新并展示最新奖品、记录编号、收件资料及交付内容的核对摘要；状态仍允许交付时，点击“确认本次交付”重试。若已完成或被退回，则展示最新状态，不允许继续完成旧操作。

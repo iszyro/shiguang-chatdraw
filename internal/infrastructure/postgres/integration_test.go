@@ -265,14 +265,14 @@ func TestScheduledConcurrentWorkersAndClaims(t *testing.T) {
 	id := page.Items[0].ID
 	for range 16 {
 		wg.Go(func() {
-			if e := (application.Service{Store: s}).Claim(context.Background(), id, "operator"); e != nil {
+			if e := (application.Service{Store: s}).Claim(context.Background(), id, "operator", new(int64)); e != nil {
 				t.Error(e)
 			}
 		})
 	}
 	wg.Wait()
 	var claims int
-	if e = s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM audit_logs WHERE target=$1 AND action='record.claim'", id).Scan(&claims); e != nil {
+	if e = s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM audit_logs WHERE target=$1 AND action='record.complete'", id).Scan(&claims); e != nil {
 		t.Fatal(e)
 	}
 	if claims != 1 {

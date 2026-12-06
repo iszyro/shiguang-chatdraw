@@ -10,7 +10,8 @@
   let activityOffset = 0,
     recordOffset = 0,
     currentPhase = "loading",
-    previousRecord;
+    previousRecord,
+    displayedResult;
   const phase = () => currentPhase;
   const now = () => Date.parse(activity?.server_time || "") || Date.now();
   const text = (selector, value) =>
@@ -100,6 +101,7 @@
   }
   function showResult(record) {
     if (!record) return;
+    displayedResult = record;
     text(
       "[data-result-title]",
       record.status === "pending"
@@ -119,11 +121,29 @@
     text(
       "[data-result-copy]",
       record.status === "won"
-        ? "你抽中了「" + record.prize_name + "」。请按活动说明联系主办方领取。"
+        ? "你抽中了「" +
+            record.prize_name +
+            "」。" +
+            sdk.claimStatus(record) +
+            "，可查看领奖详情。"
         : record.status === "pending"
           ? "报名已保存，可在统一开奖后查看结果。"
           : "本次未中奖。每次结果均独立产生，感谢你认真参与。",
     );
+    const previous = $("[data-result-claim]");
+    if (previous) previous.remove();
+    if (record.status === "won") {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.resultClaim = "";
+      button.className = "dialog-button";
+      button.textContent = "查看领奖详情";
+      button.addEventListener("click", () => sdk.showClaim(record));
+      $("#result-dialog").insertBefore(
+        button,
+        $("#result-dialog .dialog-button[data-close]"),
+      );
+    }
     open("#result-dialog");
   }
   async function showRecords(more = false) {
@@ -160,12 +180,18 @@
           record.status === "pending"
             ? "待开奖"
             : record.status === "won"
-              ? record.claimed_at
-                ? "已核销"
-                : "已中奖"
+              ? sdk.claimStatus(record)
               : "未中奖";
         col.append(name, detail);
         row.append(col, state);
+        if (record.status === "won") {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = "领奖详情";
+          button.className = "record-claim";
+          button.addEventListener("click", () => sdk.showClaim(record));
+          row.append(button);
+        }
         $("[data-record-list]").append(row);
       });
       recordOffset += page.items.length;
@@ -176,6 +202,13 @@
       $("[data-record-more]").disabled = false;
     }
   }
+  const updateClaimRecord = (event) => {
+    if ($("#records-dialog").open) showRecords();
+    if ($("#result-dialog").open && displayedResult?.id === event.detail.id)
+      showResult(event.detail);
+  };
+  document.addEventListener("chatdraw:claim-updated", updateClaimRecord);
+  document.addEventListener("chatdraw:record-updated", updateClaimRecord);
   async function showActivities(more = false) {
     if (!more) {
       activityOffset = 0;

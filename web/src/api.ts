@@ -2,7 +2,47 @@ export type Mode = "instant" | "scheduled";
 export type State = "draft" | "active" | "paused" | "completed";
 export type Phase =
   "draft" | "upcoming" | "ongoing" | "paused" | "awaiting_draw" | "ended";
+export type ClaimField = {
+  id: string;
+  label: string;
+  type: "text" | "textarea" | "phone" | "email" | "address";
+  hint?: string;
+  required: boolean;
+};
+export type Delivery = {
+  carrier?: string;
+  tracking_number?: string;
+  content?: string;
+};
+export type Fulfillment = {
+  revision: number;
+  values?: Record<string, string>;
+  submitted_at?: string;
+  return_reason?: string;
+  delivery?: Delivery;
+  history?: {
+    action: string;
+    actor: string;
+    at: string;
+    reason?: string;
+    delivery?: Delivery;
+  }[];
+};
+export const fulfillmentNames: Record<string, string> = {
+  awaiting_submission: "待提交资料",
+  needs_correction: "待补充资料",
+  awaiting_delivery: "待交付",
+  completed: "已完成",
+};
+export const deliveryNames: Record<string, string> = {
+  shipping: "快递",
+  online: "线上交付",
+  onsite: "现场领取",
+};
 export type Prize = {
+  delivery_method?: "shipping" | "online" | "onsite";
+  claim_fields?: ClaimField[];
+  claim_instructions?: string;
   id: string;
   name: string;
   image_url?: string;
@@ -31,6 +71,9 @@ export type Campaign = {
   inventory: Record<string, number>;
 };
 export type DrawRecord = {
+  fulfillment?: Fulfillment;
+  fulfillment_status?: string;
+  fulfillment_prize?: Prize;
   id: string;
   campaign_id: string;
   campaign_name: string;
@@ -43,6 +86,19 @@ export type DrawRecord = {
   decided_at: string | null;
   claimed_at: string | null;
 };
+export function fulfillmentLabel(record: DrawRecord): string {
+  if (record.status !== "won") return "—";
+  const method = record.fulfillment_prize?.delivery_method || "onsite";
+  if (record.claimed_at || record.fulfillment_status === "completed")
+    return method === "onsite" ? "已领取" : "已完成";
+  if (record.fulfillment_status === "awaiting_delivery")
+    return method === "shipping"
+      ? "待发货"
+      : method === "onsite"
+        ? "待领取"
+        : "待交付";
+  return fulfillmentNames[record.fulfillment_status || ""] || "待交付";
+}
 export type Audit = {
   id: number;
   actor: string;
@@ -63,6 +119,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public code?: string,
   ) {
     super(message);
   }
@@ -95,6 +152,7 @@ async function adminFetch(
     throw new ApiError(
       data.error?.message || "请求失败，请重试",
       response.status,
+      data.error?.code,
     );
   }
   return response;

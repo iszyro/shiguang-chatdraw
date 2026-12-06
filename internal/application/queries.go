@@ -81,3 +81,15 @@ func (s Service) ParticipationStatus(ctx context.Context, id, user string) (Part
 	}
 	return status, nil
 }
+
+// GetRecord returns only the requested record, with ownership enforced in the query.
+func (s Service) GetRecord(ctx context.Context, id, user string) (draw.Record, error) {
+	page, err := s.Store.Records(ctx, Filter{RecordID: id, Limit: 1}, user)
+	if err != nil {
+		return draw.Record{}, err
+	}
+	if len(page.Items) != 1 {
+		return draw.Record{}, draw.ErrNotFound
+	}
+	return page.Items[0], nil
+}

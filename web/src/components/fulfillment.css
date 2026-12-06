@@ -1,0 +1,430 @@
+/* Record fulfillment follows the admin's coral and slate palette. */
+.modal.fulfillment-modal {
+  width: min(760px, calc(100% - 32px));
+  border: 0;
+  border-radius: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd2dc transparent;
+}
+.fulfillment-modal::-webkit-scrollbar,
+.fulfillment-modal textarea::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.fulfillment-modal::-webkit-scrollbar-thumb,
+.fulfillment-modal textarea::-webkit-scrollbar-thumb {
+  background: #cbd2dc;
+  border-radius: 8px;
+}
+.fulfillment-modal .modal-header {
+  padding: 22px 28px;
+  border-bottom-color: #eef1f5;
+}
+.fulfillment-modal .modal-header h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.fulfillment-modal .modal-header p {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #9aa4b2;
+}
+.fulfillment-modal .modal-body {
+  padding: 24px 28px 28px;
+}
+.fulfillment-modal button:focus,
+.fulfillment-modal button:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.fulfillment-modal button:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  background-color: #fff0eb;
+}
+.fulfillment-panel {
+  display: grid;
+  gap: 22px;
+  color: #344155;
+}
+.fulfillment-panel p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+  font-size: 12px;
+}
+.fulfillment-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.fulfillment-overview .fulfillment-campaign {
+  color: #96a1b0;
+  font-size: 11px;
+}
+.fulfillment-overview h3 {
+  margin: 4px 0 7px;
+  font-size: 20px;
+  font-weight: 550;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.fulfillment-overview small {
+  font-size: 11px;
+  color: #8b97a8;
+}
+.fulfillment-identity {
+  padding: 14px 16px;
+  background: #f7f8fa;
+  border-radius: 8px;
+}
+.fulfillment-panel .fulfillment-identity label {
+  margin: 0;
+  font-size: 10px;
+  color: #98a3b2;
+}
+.fulfillment-panel .fulfillment-identity input {
+  padding: 4px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #68768a;
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+  box-shadow: none;
+}
+.fulfillment-identity p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 10px;
+  color: #98a3b2;
+}
+.fulfillment-identity code {
+  color: #98a3b2;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.fulfillment-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px;
+}
+.fulfillment-section {
+  min-width: 0;
+}
+.fulfillment-section + .fulfillment-section {
+  padding-left: 28px;
+  border-left: 1px solid #eef1f5;
+}
+.fulfillment-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.fulfillment-section-heading h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: #48566b;
+}
+.fulfillment-section-heading > span {
+  color: #a1aab7;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.fulfillment-modal .fulfillment-panel label {
+  display: block;
+  margin: 0 0 14px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #7d8a9c;
+  line-height: 1.6;
+}
+.fulfillment-modal .fulfillment-panel input,
+.fulfillment-modal .fulfillment-panel textarea {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 10px 12px;
+  border: 1px solid #e6eaf0;
+  border-radius: 7px;
+  background: #fff;
+  color: #344155;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+  box-shadow: none;
+}
+.fulfillment-modal .fulfillment-panel textarea {
+  min-height: 106px;
+  resize: vertical;
+}
+.fulfillment-modal .fulfillment-panel input::placeholder,
+.fulfillment-modal .fulfillment-panel textarea::placeholder {
+  color: #abb4c0;
+  font-size: 12px;
+}
+.fulfillment-modal .fulfillment-panel input:focus,
+.fulfillment-modal .fulfillment-panel textarea:focus {
+  border-color: #d69a88;
+  outline: none;
+  box-shadow: none;
+}
+.fulfillment-modal .fulfillment-identity label {
+  margin: 0;
+}
+.fulfillment-modal .fulfillment-identity input {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font-size: 12px;
+  color: #68768a;
+}
+.fulfillment-modal .fulfillment-panel input:disabled,
+.fulfillment-modal .fulfillment-panel textarea:disabled {
+  background: #fafbfc;
+  color: #98a3b2;
+}
+.fulfillment-values {
+  margin: 0;
+}
+.fulfillment-values > div {
+  display: grid;
+  gap: 5px;
+  padding: 0 0 13px;
+}
+.fulfillment-values dt {
+  color: #9aa5b3;
+  font-size: 11px;
+}
+.fulfillment-values dd {
+  margin: 0;
+  font-size: 13px;
+  color: #536175;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+.fulfillment-panel .claim-note {
+  padding: 12px 14px;
+  border-radius: 7px;
+  background: #f7f8fa;
+  font-size: 11px;
+  color: #8793a4;
+}
+.claim-return {
+  margin-top: 10px;
+  padding-top: 16px;
+  border-top: 1px solid #eef1f5;
+}
+.fulfillment-modal .claim-return textarea {
+  min-height: 70px;
+}
+.fulfillment-panel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: #f1f3f7;
+  color: #7e8a9d;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fulfillment-panel button.claim-secondary {
+  color: #bc7863;
+  background: #fff1eb;
+}
+.fulfillment-panel button.claim-primary {
+  background: var(--coral, #ed795e);
+  color: #fff;
+}
+.fulfillment-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fulfillment-actions {
+  display: flex;
+  margin-top: 18px;
+}
+.fulfillment-actions button {
+  width: 100%;
+}
+.fulfillment-panel .fulfillment-empty,
+.fulfillment-panel .fulfillment-onsite {
+  color: #98a3b2;
+  font-size: 12px;
+}
+.fulfillment-panel .fulfillment-completed-at {
+  margin-top: 12px;
+  color: #98a3b2;
+  font-size: 11px;
+}
+.fulfillment-panel .fulfillment-message {
+  color: #a7895e;
+  font-size: 11px;
+}
+.fulfillment-panel .fulfillment-error {
+  padding: 12px 14px;
+  background: #fff1eb;
+  border-radius: 7px;
+  color: #bd735e;
+}
+.claim-confirmation {
+  padding: 18px;
+  border-radius: 9px;
+  background: #fff6f2;
+}
+.claim-confirmation > p {
+  margin-bottom: 12px;
+}
+.claim-confirmation .claim-confirmation-id {
+  color: #98a3b2;
+  font-size: 10px;
+}
+.claim-confirmation .claim-confirmation-delivery {
+  padding-top: 10px;
+  border-top: 1px solid #f3e4dd;
+  color: #68768a;
+}
+.claim-confirmation .claim-confirmation-warning {
+  color: #ba7965;
+  font-size: 11px;
+}
+.claim-confirmation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.fulfillment-history {
+  padding-top: 20px;
+  border-top: 1px solid #eef1f5;
+}
+.fulfillment-history ol {
+  margin: 0;
+  padding: 0 0 0 12px;
+  list-style: none;
+  max-height: 240px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd2dc transparent;
+}
+.fulfillment-history li {
+  position: relative;
+  padding: 0 0 20px 16px;
+  border-left: 1px solid #e9ecf1;
+}
+.fulfillment-history li:last-child {
+  padding-bottom: 0;
+}
+.fulfillment-history li::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: -3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #c3cbd5;
+}
+.fulfillment-event-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.fulfillment-event-title strong {
+  font-size: 11px;
+  font-weight: 500;
+  color: #68768a;
+}
+.fulfillment-event-title time,
+.fulfillment-event-title > span {
+  color: #a2abb7;
+  font-size: 10px;
+}
+.fulfillment-history li p {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #8d99a9;
+}
+.prize-instructions {
+  max-width: 300px;
+  font-size: 12px;
+  margin-top: 8px;
+}
+.prize-instructions small {
+  color: #98a3b2;
+  font-size: 11px;
+}
+.prize-instructions p {
+  white-space: pre-wrap;
+}
+.prize-instructions textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #e6eaf0;
+  border-radius: 7px;
+  font: inherit;
+}
+.prize-instructions button {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #f6f7fa;
+  color: #7d8a9c;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .fulfillment-panel button.claim-primary:not(:disabled):hover {
+    background: #de6e54;
+  }
+  .fulfillment-panel button.claim-secondary:not(:disabled):hover {
+    background: #fce7de;
+  }
+}
+@media (max-width: 600px) {
+  .modal.fulfillment-modal {
+    width: calc(100% - 24px);
+    max-height: 92dvh;
+  }
+  .fulfillment-modal .modal-header {
+    padding: 18px 20px;
+  }
+  .fulfillment-modal .modal-body {
+    padding: 20px;
+  }
+  .fulfillment-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .fulfillment-section + .fulfillment-section {
+    padding: 20px 0 0;
+    border-left: 0;
+    border-top: 1px solid #eef1f5;
+  }
+  .fulfillment-overview h3 {
+    font-size: 18px;
+  }
+  .fulfillment-overview {
+    gap: 10px;
+  }
+  .fulfillment-identity {
+    padding: 12px;
+  }
+}
+@supports selector(::-webkit-scrollbar) {
+  .modal.fulfillment-modal {
+    scrollbar-width: auto;
+  }
+}

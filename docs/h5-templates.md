@@ -58,7 +58,7 @@
 
 常用固定字段：`ID`、`Name`、`Description`、`Mode`、`StartsAt`、`EndsAt`、`DrawAt`、`PerUserLimit`、`MissWeight`、`Prizes`。奖品字段：`ID`、`Name`、`ImageURL`、`Stock`、`Weight`。`date` 函数格式化北京时间；`probability` 将奖项权重换算为百分比，例如 `{{probability .Weight}}%`。模板上限 256 KiB，生成页面上限 2 MiB。
 
-状态、当前库存、用户信息、剩余机会和开奖结果应从 SDK 读取，不要作为固定模板内容写死。SDK 保持活动名称、时间、奖品等发布快照不变，只合并实时字段；抽奖资格和结果始终由服务器校验。
+状态、当前库存、用户信息、剩余机会和开奖结果应从 SDK 读取，不要作为固定模板内容写死。SDK 保持活动名称、时间、奖品等发布快照不变，合并实时字段及可修改的领奖说明；抽奖资格和结果始终由服务器校验。
 
 ## SDK v1
 
@@ -77,11 +77,15 @@
 | `await ChatDraw.logout()` | 退出当前用户 |
 | `await ChatDraw.participate()` | 根据活动模式抽奖或报名，返回参与记录 |
 | `await ChatDraw.records(offset = 0)` | 查询当前用户在本活动的记录，每页 20 条 |
+| `ChatDraw.claimStatus(record)` | 返回按交付方式区分的中文领奖状态 |
+| `ChatDraw.showClaim(record)` | 打开详情并读取最新记录；显示可复制的完整编号，完成后只读 |
+| `await ChatDraw.getRecord(recordID)` | 读取本人单条最新记录及资料版本 |
+| `await ChatDraw.submitClaim(recordID, values, expectedRevision?)` | 提交或修改本人领奖资料，返回更新记录；地址键为 `<字段ID>.recipient/phone/address` |
 | `await ChatDraw.campaigns(offset = 0)` | 获取公开活动列表，每页 20 条 |
 
 状态快照包含 `campaign`、`user`、`config`、`status`、`busy`、`error`、`phase`、`preview`。`status` 为 `{used, remaining, latest_record}`；`phase` 为 `active`、`upcoming`、`paused` 或 `ended`。定时活动报名结束到开奖完成之间同样禁止参与，可结合 `campaign.state` 和 `latest_record.status` 展示等待开奖。
 
-SDK 在页面可见时每 5 秒刷新，重新获得焦点或回到前台也会刷新。并发刷新和参与请求合并；参与等待已有刷新完成，避免旧额度覆盖新结果。失败后再次调用 `participate()` 会复用原幂等键，成功才清除。SDK 不自动弹出 UI，自定义模板自行呈现登录、错误和结果。
+SDK 在页面可见时每 5 秒刷新，重新获得焦点或回到前台也会刷新。并发刷新和参与请求合并；参与等待已有刷新完成，避免旧额度覆盖新结果。失败后再次调用 `participate()` 会复用原幂等键，成功才清除。SDK 不自动弹出 UI，自定义模板自行呈现登录、错误和结果。中奖结果及个人记录应提供入口调用 `ChatDraw.showClaim(record)`，可复用共享领奖表单。提交成功会刷新个人状态，并触发 document 上的 `chatdraw:claim-updated` 事件，`event.detail` 为更新后的记录，可据此更新已展示的列表。领奖状态和交付信息来自本人记录接口，不能从公开活动读取。
 
 ## 模拟预览
 
@@ -104,3 +108,6 @@ SDK 在页面可见时每 5 秒刷新，重新获得焦点或回到前台也会�
 旧活动回填需要显式执行，正常启动和活动页面请求均没有旧页面兼容或动态生成分支。`-migrate-only` 只执行数据库结构迁移，不生成 HTML 文件。
 
 浏览器测试辅助脚本位于 `scripts/render_h5_fixture.py`，使用 Python 调用真实管理员预览接口生成测试快照，需要设置 `ADMIN_API_KEY` 和可选的 `E2E_BASE_URL`。
+
+
+共享领奖详情在打开时、回到前台时和页面可见期间每 5 秒读取最新记录。更新状态、退回原因和交付结果时，保留正在编辑且尚未提交的字段；未编辑的字段同步服务端值。完成交付后锁定表单并显示实际保存的资料，若存在未提交修改则明确提示其未保存。请求过程中禁止重复提交；旧版本响应不能覆盖较新记录，关闭窗口会取消读取请求，退出或切换账号关闭详情。自动刷新发现变化会触发 `chatdraw:record-updated` 事件，`event.detail` 是最新记录；默认模板据此同步已打开的中奖结果和记录列表。
