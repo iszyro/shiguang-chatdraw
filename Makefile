@@ -3,7 +3,7 @@ export
 
 .PHONY: build test test-integration dev-api dev-web migrate up down demo loadtest
 build:
-	cd web && npm ci && npm run build
+	cd web && pnpm install --frozen-lockfile && pnpm run build
 	mkdir -p bin
 	go build -buildvcs=false -trimpath -o bin/shiguang-chatdraw ./cmd/server
 	go build -buildvcs=false -trimpath -o bin/loadtest ./cmd/loadtest
@@ -17,7 +17,7 @@ migrate:
 dev-api:
 	go run ./cmd/server -migrate
 dev-web:
-	cd web && npm run dev
+	cd web && pnpm run dev
 up:
 	docker compose up --build -d
 down:

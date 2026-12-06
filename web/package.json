@@ -2,6 +2,12 @@
   "name": "shiguang-chatdraw-admin",
   "private": true,
   "version": "0.1.0",
+  "packageManager": "pnpm@10.17.0",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",

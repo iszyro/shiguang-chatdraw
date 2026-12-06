@@ -22,12 +22,15 @@ jobs:
         with:
           go-version: '1.25.x'
           cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
       - run: go vet ./...
       - run: go test -race ./... -count=1
-      - run: npm ci && npm run build
+      - run: pnpm install --frozen-lockfile && pnpm run build
         working-directory: web

@@ -36,13 +36,13 @@ docker compose down         # 停止服务，保留数据库卷
 
 ### Bash
 
-需要 Go 1.25+、Node.js 22.12+、Make 和 PostgreSQL 17+。先在 PostgreSQL 创建数据库和有建表权限的账号，然后配置连接：
+需要 Go 1.25+、Node.js 22.12+、pnpm 10.17.0、Make 和 PostgreSQL 17+。可通过 `corepack enable` 启用 pnpm，前端的 `packageManager` 字段固定使用版本。先在 PostgreSQL 创建数据库和有建表权限的账号，然后配置连接：
 
 ```sh
 cp .env.example .env
 # 编辑 DATABASE_URL、ADMIN_API_KEY
 # 本地体验保留 AUTH_DEV_LOGIN=true；使用微信登录时配置 WECHAT_APP_ID、WECHAT_APP_SECRET
-npm --prefix web ci
+pnpm --dir web install --frozen-lockfile
 make dev-api
 ```
 
@@ -58,7 +58,7 @@ make dev-web
 手机可通过局域网 IP 访问。构建静态资源后，也可仅启动 Go 服务，同时提供管理端与 H5：
 
 ```sh
-npm --prefix web run build
+pnpm --dir web run build
 make dev-api
 ```
 
@@ -119,15 +119,15 @@ OpenAI 支持自定义兼容接口的 Base URL 和模型名。API Key 只保留�
 ```sh
 go test ./...
 TEST_DATABASE_URL='postgres://账号:密码@localhost:5432/shiguang_chatdraw?sslmode=disable' make test-integration
-npm --prefix web run build
+pnpm --dir web run build
 ```
 
 数据库集成测试使用独立临时 schema，结束后清理；账号需要创建 schema 权限。未提供测试连接时跳过数据库用例，竞态检查需要 C 编译器。
 
 ```sh
 cd web
-npx playwright install chromium
-ADMIN_API_KEY='你的管理密钥' npm run test:e2e
+pnpm exec playwright install chromium
+ADMIN_API_KEY='你的管理密钥' pnpm run test:e2e
 ```
 
 浏览器测试默认连接 `http://127.0.0.1:28080`，可用 `E2E_BASE_URL` 修改。管理端测试会创建带 E2E 标记的活动及记录。

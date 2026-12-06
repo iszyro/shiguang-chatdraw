@@ -1,9 +1,10 @@
 FROM node:22-alpine AS web
 WORKDIR /src/web
-COPY web/package*.json ./
-RUN npm ci
+RUN corepack enable
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 COPY web/ ./
-RUN npm run build
+RUN pnpm run build
 
 FROM golang:1.25-alpine AS api
 WORKDIR /src
