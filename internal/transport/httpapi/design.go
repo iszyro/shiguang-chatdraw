@@ -11,7 +11,31 @@ import (
 	"time"
 
 	"shiguang-chatdraw/internal/application"
+	"shiguang-chatdraw/internal/domain/draw"
 )
+
+func (a *API) steerDesign(w http.ResponseWriter, r *http.Request) error {
+	var input struct {
+		Prompt string `json:"prompt"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		return err
+	}
+	steerer, ok := a.designer.(application.DesignSteerer)
+	if !ok {
+		writeError(w, 503, "steering_unavailable", "当前设计服务不支持补充想法")
+		return nil
+	}
+	if err := steerer.Steer(r.Context(), r.PathValue("id"), input.Prompt); err != nil {
+		if errors.Is(err, draw.ErrNotFound) || errors.Is(err, draw.ErrState) {
+			writeError(w, 409, "design_finished", "本轮任务已结束，请发送消息开始下一轮")
+			return nil
+		}
+		return err
+	}
+	respond(w, http.StatusAccepted, map[string]bool{"accepted": true})
+	return nil
+}
 
 func (a *API) designProviders(w http.ResponseWriter, r *http.Request) error {
 	providers := []application.DesignProvider{}

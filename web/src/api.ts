@@ -141,14 +141,17 @@ export type DesignProvider = {
 };
 export type DesignMessage = { role: "user" | "assistant"; content: string };
 export type DesignEvent = {
-  type: "tip" | "result" | "error";
+  type: "ready" | "tip" | "progress" | "reply" | "result" | "error";
   step?: string;
   message?: string;
   html?: string;
+  characters?: number;
+  task_id?: string;
 };
 
 export async function streamDesign(
   input: {
+    task_id?: string;
     provider: string;
     model: string;
     prompt: string;
@@ -193,8 +196,10 @@ export async function streamDesign(
           if (!event.html || !event.message)
             throw new Error("生成结果不完整，请重试");
         }
+        if (event.type === "reply" && !event.message?.trim())
+          throw new Error("回复内容为空，请重试");
         onEvent(event);
-        if (event.type === "result") return;
+        if (event.type === "result" || event.type === "reply") return;
       }
       if (done) break;
     }

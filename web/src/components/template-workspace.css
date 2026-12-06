@@ -242,7 +242,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 390px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   grid-template-rows: minmax(0, 1fr);
   border: 1px solid #d9e1ec;
   border-radius: 14px;

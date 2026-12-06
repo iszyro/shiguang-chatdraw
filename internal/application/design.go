@@ -19,15 +19,20 @@ type DesignMessage struct {
 }
 
 type DesignRequest struct {
-	Provider string          `json:"provider"`
-	Model    string          `json:"model,omitempty"`
-	Prompt   string          `json:"prompt"`
-	Campaign draw.Campaign   `json:"campaign"`
-	History  []DesignMessage `json:"history,omitempty"`
+	ContinueDesign bool            `json:"-"`
+	TaskID         string          `json:"task_id,omitempty"`
+	Provider       string          `json:"provider"`
+	Model          string          `json:"model,omitempty"`
+	Prompt         string          `json:"prompt"`
+	Campaign       draw.Campaign   `json:"campaign"`
+	History        []DesignMessage `json:"history,omitempty"`
 }
 
 func (r DesignRequest) Validate() error {
 	invalid := func(message string) error { return fmt.Errorf("%w: %s", draw.ErrInvalid, message) }
+	if r.TaskID != "" && (len(r.TaskID) != 36 || strings.Trim(r.TaskID, "0123456789abcdef-") != "") {
+		return invalid("设计任务 ID 不合法")
+	}
 	if r.Provider != "openai" && r.Provider != "deepseek" {
 		return invalid("请选择 OpenAI 或 DeepSeek")
 	}
@@ -55,10 +60,17 @@ func (r DesignRequest) Validate() error {
 }
 
 type DesignEvent struct {
-	Type    string `json:"type"`
-	Step    string `json:"step,omitempty"`
-	Message string `json:"message,omitempty"`
-	HTML    string `json:"html,omitempty"`
+	TaskID     string `json:"task_id,omitempty"`
+	Type       string `json:"type"`
+	Step       string `json:"step,omitempty"`
+	Message    string `json:"message,omitempty"`
+	HTML       string `json:"html,omitempty"`
+	Characters int    `json:"characters,omitempty"`
+}
+
+// DesignSteerer adds instructions to a running design task without opening a new task.
+type DesignSteerer interface {
+	Steer(context.Context, string, string) error
 }
 
 type DesignProvider struct {

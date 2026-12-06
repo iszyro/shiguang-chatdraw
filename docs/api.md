@@ -106,7 +106,9 @@
 
 `campaign` 为上文活动创建的完整对象，必须通过相同的配置校验，未保存的草稿也可使用。`provider` 仅支持 `openai` 和 `deepseek`；`model` 省略时使用该供应商默认模型，否则必须在供应商的模型列表中；`prompt` 非空且不超过 8000 字节；`history` 可省略，最多 20 条，仅允许 user/assistant，每条非空且不超过 8000 字节。当前模板最多 256 KiB。
 
-成功连接返回 `Content-Type: text/event-stream`，事件按步骤顺序发送：
+传入可选 `task_id`（小写 UUID）启用同轮介入；任务注册后首先返回 `event: ready`，数据为 `{"type":"ready","task_id":"原任务ID"}`。收到 ready 后，可向 `POST /api/admin/templates/design/{task_id}/messages` 发送 `{"prompt":"补充想法"}`，需要相同管理员鉴权；接受返回 202，已结束返回 409。每轮最多接受 20 条补充消息。补充消息保留原始需求与上下文，仍通过原 SSE 连接发送 tip 和一个最终 result/reply，不新建设计任务。模型接口无法修改已经提交的输入，因此服务内部取消当前模型调用，再携带全部需求继续同一任务；3 分钟总时限不重置。任务仅在当前进程内存中存活，刷新、中断连接或重启服务会结束任务。多实例部署须把同一任务的连接与补充消息路由到同一实例。
+
+成功连接返回 `Content-Type: text/event-stream`。先判断最新消息意图，问答、方案讨论或意图不明确时只返回 `event: reply`，数据为 `{"type":"reply","message":"中文回复"}`，随后结束，不产生模板和步骤。只有明确要求生成或修改页面才进入以下步骤：
 
 ```text
 event: tip
@@ -120,7 +122,7 @@ data: {"type":"result","message":"已调整为滑动卡片","html":"完整的 HT
 
 ```
 
-五个步骤依次为 `activity_type`、`prizes`、`template`、`generate`、`validate`；`result` 仅在模板通过校验后发送。每 15 秒发送 SSE 注释心跳，客户端应忽略注释。生成阶段失败发送 `event: error`，数据为 `{"type":"error","message":"错误说明"}`，随后关闭连接；HTTP 已为 200，客户端必须检查事件并把缺少 `result` 的断流视为失败。连接建立前的鉴权、请求校验和模型未配置错误使用普通 JSON，分别返回 401、400、503（`design_unavailable`）。超时为 3 分钟，客户端中断连接会取消模型请求。反向代理应关闭此接口的响应缓冲并设置大于 3 分钟的读取超时。
+五个步骤依次为 `activity_type`、`prizes`、`template`、`generate`、`validate`；`result` 仅在模板通过校验后发送。生成阶段使用模型流式输出，并节流发送 `event: progress`，数据为 `{"type":"progress","step":"generate","characters":1280}`；`characters` 为累计收到的模型输出字符数（含 JSON 包装），不是完成百分比，不包含未校验的 HTML。客户端收到 `result` 后自动填入模板并更新预览；如果生成期间活动配置或模板已被手动更改，则保留手动内容并提示重新生成。每 15 秒发送 SSE 注释心跳，客户端应忽略注释。生成阶段失败发送 `event: error`，数据为 `{"type":"error","message":"错误说明"}`，随后关闭连接；HTTP 已为 200，客户端必须检查事件并把缺少 `result` 或 `reply` 终止事件的断流视为失败。连接建立前的鉴权、请求校验和模型未配置错误使用普通 JSON，分别返回 401、400、503（`design_unavailable`）。超时为 3 分钟，客户端中断连接会取消模型请求。反向代理应关闭此接口的响应缓冲并设置大于 3 分钟的读取超时。
 
 ## 用户接口
 

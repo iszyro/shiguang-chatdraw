@@ -8,7 +8,7 @@ import {
   PanelTop,
   Palette,
   MoveHorizontal,
-  CheckCircle2,
+  LoaderCircle,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -25,24 +25,42 @@ type Props = {
 };
 type Tip = { step: string; message: string };
 
+function newTaskID() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (value) =>
+    value.toString(16).padStart(2, "0"),
+  ).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
   const [providers, setProviders] = useState<DesignProvider[]>([]);
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
-  const [submitted, setSubmitted] = useState("");
   const messages = useRef<HTMLDivElement>(null);
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const [scrolling, setScrolling] = useState(false);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const [providerLoading, setProviderLoading] = useState(true);
   const [providerError, setProviderError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [history, setHistory] = useState<DesignMessage[]>([]);
+  const historyRef = useRef<DesignMessage[]>([]);
   const [tips, setTips] = useState<Tip[]>([]);
   const [busy, setBusy] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [candidate, setCandidate] = useState<{
-    html: string;
-    snapshot: string;
+  const task = useRef<{
+    id: string;
+    ready: Promise<boolean>;
+    resolveReady: (ready: boolean) => void;
+    queue: Promise<void>;
   } | null>(null);
   const controller = useRef<AbortController | null>(null);
   const currentCampaign = useRef(getCampaign);
@@ -83,7 +101,9 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
     void loadProviders(loading.signal);
     return () => {
       loading.abort();
+      clearTimeout(scrollTimer.current);
       controller.current?.abort();
+      controller.current = null;
     };
   }, []);
   useEffect(() => {
@@ -93,35 +113,85 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
   useEffect(() => {
     const el = messages.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [history, submitted, tips, error, notice, candidate]);
+  }, [history, tips, error, notice]);
+
+  function appendHistory(...items: DesignMessage[]) {
+    const next = [...historyRef.current, ...items].slice(-20);
+    historyRef.current = next;
+    setHistory(next);
+  }
 
   async function generate() {
-    if (controller.current || disabled || !provider || !prompt.trim()) return;
+    if (disabled || !provider || !model || !prompt.trim()) return;
+    if (controller.current && task.current) {
+      const active = task.current;
+      const signal = controller.current.signal;
+      const addition = prompt.trim();
+      appendHistory({ role: "user", content: addition });
+      setPrompt("");
+      setError("");
+      composer.current?.focus({ preventScroll: true });
+      active.queue = active.queue.then(async () => {
+        try {
+          if (!(await active.ready) || signal.aborted)
+            throw new Error("本轮任务已结束，补充想法尚未发送。");
+          await api(`/templates/design/${active.id}/messages`, {
+            method: "POST",
+            body: JSON.stringify({ prompt: addition }),
+            signal,
+          });
+          if (task.current === active)
+            setNotice("已收到补充想法，将合并到当前设计。");
+        } catch (err) {
+          if (signal.aborted) return;
+          setPrompt((draft) => draft || addition);
+          setError(
+            err instanceof Error ? err.message : "补充想法发送失败，请重试",
+          );
+        }
+      });
+      return;
+    }
     const abort = new AbortController();
     controller.current = abort;
+    let resolveReady!: (ready: boolean) => void;
+    const ready = new Promise<boolean>((resolve) => {
+      resolveReady = resolve;
+    });
+    const active = {
+      id: newTaskID(),
+      ready,
+      resolveReady,
+      queue: Promise.resolve(),
+    };
+    task.current = active;
     setBusy(true);
     setError("");
     setNotice("");
-    setCandidate(null);
     setTips([]);
     setCompleted(false);
     const requestPrompt = prompt.trim();
-    setSubmitted(requestPrompt);
+    const context = historyRef.current.slice(-20);
+    appendHistory({ role: "user", content: requestPrompt });
     setPrompt("");
+    composer.current?.focus({ preventScroll: true });
     try {
       const campaign = currentCampaign.current();
       const snapshot = JSON.stringify(campaign);
       await streamDesign(
         {
+          task_id: active.id,
           provider,
           model,
           prompt: requestPrompt,
           campaign,
-          history: history.slice(-20),
+          history: context,
         },
         abort.signal,
         (event) => {
-          if (abort.signal.aborted) return;
+          if (controller.current !== abort || abort.signal.aborted) return;
+          if (event.type === "ready" && event.task_id === active.id)
+            active.resolveReady(true);
           if (event.type === "tip" && event.step && event.message) {
             const next = { step: event.step, message: event.message };
             setTips((items) => [
@@ -130,39 +200,37 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
             ]);
           }
           if (event.type === "result" && event.html && event.message) {
+            if (JSON.stringify(currentCampaign.current()) !== snapshot) {
+              throw new Error(
+                "活动配置或模板已更改，本次生成未自动填入。请基于最新内容重新生成。",
+              );
+            }
+            onApply(event.html);
+            setNotice("已自动填入模板，预览将自动更新；可撤销本次替换。");
+          }
+          if (
+            (event.type === "result" || event.type === "reply") &&
+            event.message
+          ) {
             setCompleted(true);
-            setCandidate({ html: event.html, snapshot });
-            setHistory(
-              (items) =>
-                [
-                  ...items,
-                  { role: "user", content: requestPrompt },
-                  { role: "assistant", content: event.message! },
-                ].slice(-20) as DesignMessage[],
-            );
-            setSubmitted("");
+            appendHistory({ role: "assistant", content: event.message });
           }
         },
       );
     } catch (err) {
-      setCandidate(null);
-      setPrompt(requestPrompt);
+      if (controller.current !== abort) return;
+      // Keep a new draft typed while the request was running.
+      setPrompt((draft) => draft || requestPrompt);
       if (abort.signal.aborted) setNotice("已停止生成，可以修改要求后重试。");
       else setError(err instanceof Error ? err.message : "生成失败，请重试");
     } finally {
-      controller.current = null;
-      setBusy(false);
+      active.resolveReady(false);
+      if (controller.current === abort) {
+        controller.current = null;
+        task.current = null;
+        setBusy(false);
+      }
     }
-  }
-  function apply() {
-    if (!candidate || disabled || busy) return;
-    if (JSON.stringify(currentCampaign.current()) !== candidate.snapshot) {
-      setError("活动配置或模板已更改，请基于最新内容重新生成。");
-      return;
-    }
-    onApply(candidate.html);
-    setCandidate(null);
-    setNotice("已应用到编辑器，预览将自动更新；可撤销模板替换。");
   }
   return (
     <section className="chat-design" aria-label="对话设计模板">
@@ -180,10 +248,16 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
         <div
           ref={messages}
           className="chat-design-messages"
+          data-scrolling={scrolling}
+          onScroll={() => {
+            setScrolling(true);
+            clearTimeout(scrollTimer.current);
+            scrollTimer.current = setTimeout(() => setScrolling(false), 800);
+          }}
           role="log"
           aria-label="设计对话"
         >
-          {!history.length && !submitted && (
+          {!history.length && (
             <div className="chat-design-welcome">
               <div className="chat-welcome-copy">
                 <span className="chat-assistant-mark">
@@ -191,7 +265,9 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
                 </span>
                 <div>
                   <p>把想法，变成活动页面。</p>
-                  <span>告诉我你想调整什么，我会结合活动和奖品生成模板。</span>
+                  <span>
+                    可以先讨论设计；明确要求生成或修改页面时，我才会生成模板。
+                  </span>
                 </div>
               </div>
               <div className="chat-design-suggestions">
@@ -235,11 +311,11 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
               <p>{message.content}</p>
             </div>
           ))}
-          {submitted && (
-            <div className="chat-design-message" data-role="user">
-              <span>你</span>
-              <p>{submitted}</p>
-            </div>
+          {busy && !tips.length && (
+            <p className="chat-design-pending" role="status">
+              <LoaderCircle size={12} aria-hidden="true" />
+              正在回复…
+            </p>
           )}
           {!!tips.length && (
             <ol
@@ -247,21 +323,24 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
               aria-label="设计进度"
               aria-live="polite"
             >
-              {tips.map((item, index) => (
-                <li
-                  key={item.step}
-                  data-active={busy && index === tips.length - 1}
-                >
-                  {busy && index === tips.length - 1
-                    ? "进行中"
-                    : completed || index < tips.length - 1
-                      ? "已完成"
-                      : error
-                        ? "未完成"
-                        : "已停止"}{" "}
-                  · {item.message}
-                </li>
-              ))}
+              {tips.map((item, index) => {
+                const active = busy && index === tips.length - 1;
+                return (
+                  <li key={item.step} data-active={active}>
+                    {active && <LoaderCircle size={12} aria-hidden="true" />}
+                    <span>
+                      {active
+                        ? "进行中"
+                        : completed || index < tips.length - 1
+                          ? "已完成"
+                          : error
+                            ? "未完成"
+                            : "已停止"}{" "}
+                      · {item.message}
+                    </span>
+                  </li>
+                );
+              })}
             </ol>
           )}
           {error && (
@@ -270,26 +349,14 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
             </p>
           )}
           {notice && <p role="status">{notice}</p>}
-          {candidate && !busy && (
-            <div className="chat-design-result">
-              <p role="status">
-                <CheckCircle2 size={17} />
-                模板已生成并通过渲染校验，等待应用。
-              </p>
-              <button type="button" onClick={apply} disabled={disabled}>
-                应用生成模板
-              </button>
-            </div>
-          )}
-          {!busy && (!!history.length || !!submitted) && (
+          {!busy && !!history.length && (
             <button
               className="chat-design-clear"
               type="button"
               disabled={disabled}
               onClick={() => {
                 setHistory([]);
-                setSubmitted("");
-                setCandidate(null);
+                historyRef.current = [];
                 setTips([]);
                 setError("");
                 setNotice("");
@@ -319,8 +386,9 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
         )}
         <div className="chat-design-composer">
           <textarea
+            ref={composer}
             aria-label="设计要求"
-            placeholder="描述你想要的页面，或继续修改…"
+            placeholder="讨论设计，或明确要求生成、修改页面…"
             value={prompt}
             maxLength={2000}
             onChange={(event) => setPrompt(event.target.value)}
@@ -337,7 +405,7 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
                 void generate();
               }
             }}
-            disabled={busy || disabled}
+            disabled={disabled}
             rows={2}
           />
           <div className="chat-design-composer-footer">
@@ -352,30 +420,34 @@ export function ChatDesign({ getCampaign, onApply, disabled }: Props) {
               }}
             />
             <span className="chat-design-keyboard-hint">
-              Enter 发送 · Shift + Enter 换行
+              {busy
+                ? "发送新想法，介入当前生成"
+                : "Enter 发送 · Shift + Enter 换行"}
             </span>
-            {busy ? (
+            {busy && (
               <button
-                className="chat-design-send"
+                className="chat-design-stop"
                 type="button"
-                onClick={() => controller.current?.abort()}
+                onClick={() => {
+                  controller.current?.abort();
+                  composer.current?.focus({ preventScroll: true });
+                }}
                 aria-label="停止生成"
                 title="停止生成"
               >
                 <Square size={14} fill="currentColor" />
               </button>
-            ) : (
-              <button
-                className="chat-design-send"
-                type="button"
-                onClick={() => void generate()}
-                disabled={disabled || !provider || !model || !prompt.trim()}
-                aria-label={history.length ? "继续设计" : "生成模板"}
-                title="发送"
-              >
-                <ArrowUp size={18} />
-              </button>
             )}
+            <button
+              className="chat-design-send"
+              type="button"
+              onClick={() => void generate()}
+              disabled={disabled || !provider || !model || !prompt.trim()}
+              aria-label="发送消息"
+              title={busy ? "发送并介入当前生成" : "发送"}
+            >
+              <ArrowUp size={18} />
+            </button>
           </div>
         </div>
       </div>

@@ -50,13 +50,18 @@ func TestProviderSettingsAndModelSelection(t *testing.T) {
 			t.Error("saved key not used")
 		}
 		var input struct {
-			Model string `json:"model"`
+			Model    string                     `json:"model"`
+			Messages []struct{ Content string } `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&input)
 		if input.Model != "custom-model" {
 			t.Errorf("model = %s", input.Model)
 		}
-		completion(w, resultHTML(h5.DefaultTemplate))
+		if len(input.Messages) > 0 && strings.Contains(input.Messages[0].Content, "先判断用户最新消息的意图") {
+			completion(w, `{"intent":"generate","message":""}`)
+			return
+		}
+		streamCompletion(w, resultHTML(h5.DefaultTemplate))
 	}))
 	defer upstream.Close()
 	store := &providerStore{configs: map[string]application.DesignProviderConfig{}}

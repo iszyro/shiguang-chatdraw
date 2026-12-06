@@ -46,6 +46,7 @@ func NewWithDesigner(service application.Service, adminKey string, auth *Auth, d
 	mux.HandleFunc("PUT /api/admin/templates/design/providers/{provider}", a.admin(a.updateDesignProvider))
 	mux.HandleFunc("GET /api/admin/templates/design/providers", a.admin(a.designProviders))
 	mux.HandleFunc("POST /api/admin/templates/design", a.admin(a.designTemplate))
+	mux.HandleFunc("POST /api/admin/templates/design/{id}/messages", a.admin(a.steerDesign))
 	mux.HandleFunc("GET /api/admin/templates/default", a.admin(a.defaultTemplate))
 	mux.HandleFunc("POST /api/admin/templates/preview", a.admin(a.previewTemplate))
 	mux.HandleFunc("GET /api/admin/overview", a.admin(a.overview))

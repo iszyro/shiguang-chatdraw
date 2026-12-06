@@ -29,7 +29,34 @@
   min-height: 42px;
   padding: 0 2px;
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: transparent transparent;
+}
+.chat-design-messages:hover,
+.chat-design-messages[data-scrolling="true"] {
+  scrollbar-color: #a6b1c166 transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  .chat-design-messages,
+  .chat-design-messages:hover,
+  .chat-design-messages[data-scrolling="true"] {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
+.chat-design-messages::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.chat-design-messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chat-design-messages::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+.chat-design-messages:hover::-webkit-scrollbar-thumb,
+.chat-design-messages[data-scrolling="true"]::-webkit-scrollbar-thumb {
+  background: #a6b1c166;
 }
 .chat-design-welcome {
   padding: 4px 0 6px;
@@ -113,9 +140,6 @@
   border-radius: 13px;
   background: #fff;
   box-shadow: 0 2px 5px #17253605;
-}
-.chat-design-composer:focus-within {
-  border-color: #97adc7;
 }
 .chat-design-composer textarea {
   display: block;
@@ -294,10 +318,6 @@
   border-color: #d3dce6;
   box-shadow: 0 2px 8px #12223805;
 }
-.chat-design-composer:focus-within {
-  border-color: #df997f;
-  box-shadow: 0 0 0 3px #f8e8df;
-}
 .chat-design-composer textarea {
   padding: 13px 14px 8px;
 }
@@ -409,4 +429,56 @@
   .template-chat-panel .chat-design-welcome {
     padding-inline: 4px;
   }
+}
+
+.chat-design-tips {
+  padding: 0;
+  list-style: none;
+}
+.chat-design-tips li,
+.chat-design .chat-design-pending {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  color: #8490a1;
+}
+.chat-design-tips li {
+  padding-left: 18px;
+}
+.chat-design-tips li[data-active="true"] {
+  padding-left: 0;
+}
+.chat-design-tips li > svg,
+.chat-design-pending > svg {
+  flex: none;
+  align-self: center;
+  animation: chat-tip-spin 1.2s linear infinite;
+}
+@keyframes chat-tip-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-design-tips li > svg,
+  .chat-design-pending > svg {
+    animation: none;
+  }
+}
+
+.chat-design .chat-design-stop {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid #d9e1ec;
+  border-radius: 9px;
+  background: transparent;
+  color: #69788d;
+}
+.chat-design .chat-design-stop:hover {
+  background: #edf1f6;
 }

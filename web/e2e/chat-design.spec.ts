@@ -73,7 +73,7 @@ function stream(events: object[]) {
   return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
 }
 
-test("design shows steps, applies only on request, continues with context and supports undo", async ({
+test("design shows steps, automatically fills templates, continues with context and supports undo", async ({
   page,
 }) => {
   await openDesign(page);
@@ -102,11 +102,11 @@ test("design shows steps, applies only on request, continues with context and su
     .getByRole("button", { name: "DeepSeek alternate-deepseek", exact: true })
     .click();
   await page.getByLabel("设计要求").fill("奖品改为横向滑动卡片");
-  await page.getByRole("button", { name: "生成模板", exact: true }).click();
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(
     page.getByText("已完成 · 正在查看奖品 · 共 1 项", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(generated);
   expect(requests[0]).toMatchObject({
     provider: "deepseek",
     model: "alternate-deepseek",
@@ -117,27 +117,19 @@ test("design shows steps, applies only on request, continues with context and su
     },
     history: [],
   });
-  await page.getByRole("button", { name: "应用生成模板", exact: true }).click();
   await expect(page.getByLabel("模板 HTML")).toHaveValue(generated);
   await page.getByLabel("设计要求").fill("标题放大");
-  await page.getByRole("button", { name: "继续设计", exact: true }).click();
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "应用生成模板", exact: true }),
-  ).toBeVisible();
+    page.getByText("已改为滑动奖品卡片", { exact: true }),
+  ).toHaveCount(2);
   expect(requests[1].history).toEqual([
     { role: "user", content: "奖品改为横向滑动卡片" },
     { role: "assistant", content: "已改为滑动奖品卡片" },
   ]);
   expect(requests[1].campaign.template_html).toBe(generated);
   await page.getByRole("button", { name: "撤销模板替换", exact: true }).click();
-  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
-  await page.getByRole("button", { name: "应用生成模板", exact: true }).click();
-  await expect(
-    page.getByText("活动配置或模板已更改，请基于最新内容重新生成。", {
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(generated);
 });
 
 test("failed or interrupted design preserves source and can retry", async ({
@@ -163,11 +155,11 @@ test("failed or interrupted design preserves source and can retry", async ({
     }),
   );
   await page.getByLabel("设计要求").fill("美化奖品");
-  await page.getByRole("button", { name: "生成模板", exact: true }).click();
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(page.getByText("模型暂不可用", { exact: true })).toBeVisible();
   await expect(page.getByLabel("模板 HTML")).toHaveValue(original);
   await expect(page.getByLabel("设计要求")).toHaveValue("美化奖品");
-  await page.getByRole("button", { name: "生成模板", exact: true }).click();
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(
     page.getByText("生成连接已中断，请重试", { exact: true }),
   ).toBeVisible();
@@ -186,7 +178,7 @@ test("unconfigured providers disable generation", async ({ page }) => {
   ).toBeVisible();
   await page.getByLabel("设计要求").fill("设计一个滑动模板");
   await expect(
-    page.getByRole("button", { name: "生成模板", exact: true }),
+    page.getByRole("button", { name: "发送消息", exact: true }),
   ).toBeDisabled();
 });
 
@@ -210,7 +202,7 @@ test("cancel keeps source and allows a fresh request", async ({ page }) => {
       .catch(() => {});
   });
   await page.getByLabel("设计要求").fill("改为卡片");
-  await page.getByRole("button", { name: "生成模板", exact: true }).click();
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect.poll(() => started).toBe(true);
   await page.getByRole("button", { name: "停止生成", exact: true }).click();
   await expect(
@@ -222,7 +214,7 @@ test("cancel keeps source and allows a fresh request", async ({ page }) => {
     page.getByRole("button", { name: "应用生成模板", exact: true }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "生成模板", exact: true }),
+    page.getByRole("button", { name: "发送消息", exact: true }),
   ).toBeEnabled();
 });
 
@@ -233,7 +225,7 @@ test("design panel fits a narrow viewport and leaves the editor usable", async (
   await openDesign(page);
   await page.getByLabel("设计要求").fill("奖品横向滑动");
   await expect(
-    page.getByRole("button", { name: "生成模板", exact: true }),
+    page.getByRole("button", { name: "发送消息", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -371,10 +363,8 @@ test("configure a provider in the frontend, keep keys private and select a saved
     page.getByRole("button", { name: "供应商设置", exact: true }),
   ).toHaveCount(0);
   await page.getByLabel("设计要求").fill("滑动奖品卡片");
-  await page.getByRole("button", { name: "生成模板", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "应用生成模板", exact: true }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(generated);
   expect(designRequest).toMatchObject({
     provider: "deepseek",
     model: "custom-fast",
@@ -424,9 +414,7 @@ test("chat composer supports multiline messages and ignores IME confirmation", a
   await input.press("Enter");
   await expect.poll(() => requests).toBe(1);
   expect(sent).toBe("调整布局\n保留奖品");
-  await expect(
-    page.getByRole("button", { name: "应用生成模板", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(generated);
   await expect(input).toHaveValue("");
 });
 
@@ -557,4 +545,264 @@ test("test connection uses unsaved settings and shows success and failure", asyn
     "draft-key",
   );
   expect(saves).toBe(0);
+});
+
+test("discussion replies without generation steps and carries context into explicit generation", async ({
+  page,
+}) => {
+  await openDesign(page);
+  const requests: any[] = [];
+  await page.route("**/api/admin/templates/design", async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: stream(
+        requests.length === 1
+          ? [{ type: "reply", message: "建议用蓝色主色和暖色参与按钮。" }]
+          : [
+              { type: "tip", step: "generate", message: "正在生成页面模板" },
+              { type: "result", html: generated, message: "已按讨论方案生成" },
+            ],
+      ),
+    });
+  });
+  await page.getByLabel("设计要求").fill("配色有什么建议？先不要生成");
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  await expect(
+    page.getByText("建议用蓝色主色和暖色参与按钮。", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("设计进度")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "应用生成模板", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByLabel("设计要求").fill("按刚才方案生成页面");
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(generated);
+  expect(requests[1].history).toEqual([
+    { role: "user", content: "配色有什么建议？先不要生成" },
+    { role: "assistant", content: "建议用蓝色主色和暖色参与按钮。" },
+  ]);
+});
+
+test("generation uses inline small tips without status cards or counters", async ({
+  page,
+}) => {
+  await openDesign(page);
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (!String(input).endsWith("/templates/design"))
+        return original(input, init);
+      const encoder = new TextEncoder();
+      const body = new ReadableStream({
+        start(controller) {
+          (window as any).sendDesignEvent = (event: object) => {
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
+            );
+            if (["result", "error"].includes((event as any).type))
+              controller.close();
+          };
+          init?.signal?.addEventListener("abort", () =>
+            controller.error(new DOMException("Aborted", "AbortError")),
+          );
+        },
+      });
+      return new Response(body, {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    };
+  });
+  const send = (event: object) =>
+    page.evaluate((value) => (window as any).sendDesignEvent(value), event);
+  await page.getByLabel("设计要求").fill("生成一个蓝色活动页面");
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  await expect(page.getByText("正在回复…", { exact: true })).toBeVisible();
+  await send({
+    type: "tip",
+    step: "activity_type",
+    message: "正在查看活动类型 · 即时抽奖",
+  });
+  await expect(page.getByLabel("设计进度")).toContainText(
+    "进行中 · 正在查看活动类型 · 即时抽奖",
+  );
+  await send({
+    type: "tip",
+    step: "prizes",
+    message: "正在查看奖品 · 共 1 项",
+  });
+  await send({
+    type: "tip",
+    step: "template",
+    message: "正在查看当前模板与设计要求",
+  });
+  await send({ type: "tip", step: "generate", message: "正在生成页面模板" });
+  const tips = page.getByLabel("设计进度");
+  await expect(tips.locator("li")).toHaveCount(4);
+  await expect(tips.locator('[data-active="true"]')).toHaveText(
+    "进行中 · 正在生成页面模板",
+  );
+  await expect(tips.locator("li").first()).toHaveText(
+    "已完成 · 正在查看活动类型 · 即时抽奖",
+  );
+  await send({ type: "progress", step: "generate", characters: 1280 });
+  await expect(page.getByRole("timer")).toHaveCount(0);
+  await expect(page.locator(".design-progress")).toHaveCount(0);
+  await expect(page.getByText(/已接收.*字符/)).toHaveCount(0);
+  await expect(tips.locator("li").last()).toHaveCSS("font-size", "12px");
+  await expect(
+    page.getByRole("button", { name: "应用生成模板", exact: true }),
+  ).toHaveCount(0);
+  await page.screenshot({
+    path: "/tmp/chatdraw-inline-tips.png",
+    fullPage: true,
+  });
+  await send({
+    type: "tip",
+    step: "validate",
+    message: "正在校验模板与预览兼容性",
+  });
+  await expect(tips.locator('[data-active="true"]')).toContainText(
+    "正在校验模板与预览兼容性",
+  );
+  await send({ type: "result", html: generated, message: "蓝色页面已生成" });
+  await expect(tips.locator('[data-active="true"]')).toHaveCount(0);
+  await expect(tips.locator("li").last()).toHaveText(
+    "已完成 · 正在校验模板与预览兼容性",
+  );
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(generated);
+});
+
+async function controlledTask(page: import("@playwright/test").Page) {
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    (window as any).designStarts = [];
+    window.fetch = async (input, init) => {
+      if (!String(input).endsWith("/templates/design"))
+        return original(input, init);
+      const request = JSON.parse(String(init?.body));
+      (window as any).designStarts.push(request);
+      const encoder = new TextEncoder();
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            (window as any).sendTaskEvent = (event: object) => {
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
+              );
+              if (["result", "error"].includes((event as any).type))
+                controller.close();
+            };
+            init?.signal?.addEventListener("abort", () =>
+              controller.error(new DOMException("Aborted", "AbortError")),
+            );
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+  });
+  return (event: object) =>
+    page.evaluate((value) => (window as any).sendTaskEvent(value), event);
+}
+
+test("steering keeps one task, original requirements, input focus and drafts", async ({
+  page,
+}) => {
+  await openDesign(page);
+  const send = await controlledTask(page);
+  const additions: any[] = [];
+  await page.route("**/api/admin/templates/design/*/messages", (route) => {
+    additions.push({
+      url: route.request().url(),
+      ...route.request().postDataJSON(),
+    });
+    return route.fulfill({ status: 202, json: { accepted: true } });
+  });
+  const input = page.getByLabel("设计要求");
+  const composer = page.locator(".chat-design-composer");
+  await input.fill("生成蓝色活动页面");
+  await input.blur();
+  const border = await composer.evaluate(
+    (el) => getComputedStyle(el).borderColor,
+  );
+  const shadow = await composer.evaluate(
+    (el) => getComputedStyle(el).boxShadow,
+  );
+  await input.focus();
+  await expect(composer).toHaveCSS("border-color", border);
+  await expect(composer).toHaveCSS("box-shadow", shadow);
+  await input.press("Enter");
+  await expect(input).toBeFocused();
+  await expect(input).toBeEditable();
+  await input.fill("按钮用红色，保留原来蓝色主题");
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  await expect(input).toBeFocused();
+  // Supplemental messages wait for the same task to be ready.
+  expect(additions).toHaveLength(0);
+  const task = await page.evaluate(() => (window as any).designStarts[0]);
+  await send({ type: "ready", task_id: task.task_id });
+  await expect.poll(() => additions.length).toBe(1);
+  expect(additions[0].url).toContain(`/design/${task.task_id}/messages`);
+  expect(additions[0].prompt).toBe("按钮用红色，保留原来蓝色主题");
+  await send({
+    type: "tip",
+    step: "steer",
+    message: "已收到补充想法，正在调整当前设计",
+  });
+  await input.fill("奖品卡片也加圆角");
+  await input.press("Enter");
+  await expect.poll(() => additions.length).toBe(2);
+  await expect(input).toBeFocused();
+  await input.fill("还没发送的新想法");
+  await send({
+    type: "result",
+    html: generated,
+    message: "已合并补充想法完成页面",
+  });
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(generated);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("还没发送的新想法");
+  expect(await page.evaluate(() => (window as any).designStarts.length)).toBe(
+    1,
+  );
+  await expect(
+    page.locator('.chat-design-message[data-role="user"]'),
+  ).toHaveCount(3);
+  await page.getByRole("button", { name: "撤销模板替换", exact: true }).click();
+  await expect(page.getByLabel("模板 HTML")).toHaveValue("");
+});
+
+test("automatic fill preserves manual changes made during generation", async ({
+  page,
+}) => {
+  await openDesign(page);
+  const send = await controlledTask(page);
+  await page.getByLabel("设计要求").fill("生成蓝色页面");
+  await page.getByLabel("设计要求").press("Enter");
+  await expect(page.getByText("正在回复…", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  const manual = "<html><head></head><body>手动修改</body></html>";
+  await page.getByLabel("模板 HTML").fill(manual);
+  await send({ type: "result", html: generated, message: "页面已生成" });
+  await expect(page.getByRole("alert")).toContainText("本次生成未自动填入");
+  await expect(page.getByLabel("模板 HTML")).toHaveValue(manual);
+});
+
+test("stopping generation preserves the new unsent draft", async ({ page }) => {
+  await openDesign(page);
+  await controlledTask(page);
+  const input = page.getByLabel("设计要求");
+  await input.fill("生成蓝色页面");
+  await input.press("Enter");
+  await expect(input).toBeEditable();
+  await input.fill("输入中的新想法");
+  await page.getByRole("button", { name: "停止生成", exact: true }).click();
+  await expect(
+    page.getByText("已停止生成，可以修改要求后重试。", { exact: true }),
+  ).toBeVisible();
+  await expect(input).toHaveValue("输入中的新想法");
+  await expect(input).toBeFocused();
 });
