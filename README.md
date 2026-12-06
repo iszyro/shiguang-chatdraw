@@ -96,17 +96,7 @@ H5 使用微信登录或开发体验登录建立的会话参与。每次参与�
 
 后端先由模型判断意图：问答和方案讨论直接回复简洁文字，只有明确要求生成或修改页面才执行模板流程。聊天与生成共用最近 20 条对话上下文。生成时使用 Eino Chain 编排真实处理步骤，通过 SSE 展示「正在查看活动类型」「正在查看奖品」「正在查看当前模板与设计要求」「正在生成页面模板」「正在校验模板与预览兼容性」。生成过程在聊天中以小字 tip 逐条展示步骤，当前步骤带轻量加载指示，支持随时停止；不展示状态卡、计时、阶段条或字符计数。校验通过后自动填入编辑器并更新移动预览，可撤销替换；生成期间可继续输入和发送补充想法，补充消息进入同一任务，通过原 SSE 连接继续返回一个最终结果。发送后保留输入焦点与未发送的新草稿；最后保存草稿以保留模板。生成不会自动保存或发布活动。预览区的「手机预览」可生成有效期 1 小时的临时链接和二维码，支持复制及手机扫码。链接展示生成时的页面快照，修改后可重新生成；不含管理密钥，全部抽奖操作均为模拟。临时快照仅保存在服务内存中，重启服务后失效。对话只保留在当前编辑器内，关闭或刷新后清空，最多带入最近 20 条消息。
 
-也可使用 `.env` 为尚未在前端保存配置的供应商提供初始值；修改环境变量后重启后端（Docker Compose 使用 `docker compose up -d`）：
-
-```dotenv
-OPENAI_API_KEY=你的密钥
-OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_MODEL=gpt-4o-mini
-# 或者配置 DeepSeek；两组也可同时填写，在工作台切换
-DEEPSEEK_API_KEY=你的密钥
-DEEPSEEK_BASE_URL=https://api.deepseek.com
-DEEPSEEK_MODEL=deepseek-chat
-```
+Chat Design 的供应商配置统一在管理台「设置 → AI 供应商与模型」中填写并保存到 PostgreSQL，后端不再读取供应商相关环境变量。首次使用需先保存配置；未配置或已清除密钥的供应商不可调用。
 
 OpenAI 支持自定义兼容接口的 Base URL 和模型名。API Key 只保留在服务端，活动配置、奖品、当前模板和本轮对话会发给所选模型。生成限时 3 分钟，可点击「停止生成」取消；失败保留原模板。生成期间更改活动配置或源码后，需要重新生成才能应用结果。模板校验覆盖大小、Go 模板渲染、页面结构和 SDK 引用，不执行生成的 JavaScript；应用后请在移动预览中验证登录、参与和结果交互。
 
@@ -121,8 +111,6 @@ OpenAI 支持自定义兼容接口的 Base URL 和模型名。API Key 只保留�
 | WEB_DIR | 默认 `web/dist` |
 | AUTH_DEV_LOGIN | 是否启用开发体验登录，程序默认关闭，示例配置为本地体验开启 |
 | WECHAT_APP_ID / WECHAT_APP_SECRET | 微信登录配置，必须同时设置 |
-| OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL | OpenAI 或兼容接口，默认地址 `https://api.openai.com/v1`、模型 `gpt-4o-mini`；Key 为空时禁用 |
-| DEEPSEEK_API_KEY / DEEPSEEK_BASE_URL / DEEPSEEK_MODEL | DeepSeek，默认地址 `https://api.deepseek.com`、模型 `deepseek-chat`；Key 为空时禁用 |
 | POSTGRES_PASSWORD | Docker Compose 数据库密码，必须设置 |
 | POSTGRES_USER / POSTGRES_DB | Docker Compose 数据库账号和库名，均默认 `shiguang_chatdraw` |
 

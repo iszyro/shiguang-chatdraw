@@ -67,7 +67,7 @@ func run() error {
 	if *backfillH5 {
 		return service.BackfillPages(ctx)
 	}
-	designer, err := design.NewWithStore(ctx, cfg.Design, store)
+	designer, err := design.New(ctx, store)
 	if err != nil {
 		return err
 	}

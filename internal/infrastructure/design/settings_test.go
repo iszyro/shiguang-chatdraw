@@ -45,6 +45,12 @@ func (s *providerStore) SaveDesignProvider(_ context.Context, c application.Desi
 }
 
 func TestProviderSettingsAndModelSelection(t *testing.T) {
+	// Old environment variables must neither enable providers nor supply credentials.
+	for _, prefix := range []string{"OPENAI", "DEEPSEEK"} {
+		t.Setenv(prefix+"_API_KEY", "environment-secret")
+		t.Setenv(prefix+"_BASE_URL", "https://legacy.example/v1")
+		t.Setenv(prefix+"_MODEL", "legacy-model")
+	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer saved-secret" {
 			t.Error("saved key not used")
@@ -65,9 +71,21 @@ func TestProviderSettingsAndModelSelection(t *testing.T) {
 	}))
 	defer upstream.Close()
 	store := &providerStore{configs: map[string]application.DesignProviderConfig{}}
-	d, err := design.NewWithStore(context.Background(), design.Config{OpenAIKey: "environment-secret"}, store)
+	d, err := design.New(context.Background(), store)
 	if err != nil {
 		t.Fatal(err)
+	}
+	providers, err := d.Providers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range providers {
+		if provider.Available || provider.HasAPIKey || provider.BaseURL == "https://legacy.example/v1" || provider.Model == "legacy-model" {
+			t.Fatal("legacy environment settings applied")
+		}
+	}
+	if err := d.Design(context.Background(), request("openai"), func(application.DesignEvent) error { return nil }); !errors.Is(err, application.ErrDesignUnavailable) {
+		t.Fatalf("unconfigured provider used legacy environment: %v", err)
 	}
 	update := application.DesignProviderUpdate{BaseURL: upstream.URL, Models: []string{"default-model", "custom-model"}, DefaultModel: "default-model", APIKey: "saved-secret", Enabled: true}
 	body, _ := json.Marshal(update)
@@ -88,8 +106,8 @@ func TestProviderSettingsAndModelSelection(t *testing.T) {
 	if err := d.UpdateProvider(context.Background(), "openai", update); err != nil {
 		t.Fatal(err)
 	}
-	// A new process/Designer reads saved configuration instead of environment defaults.
-	d, err = design.NewWithStore(context.Background(), design.Config{}, store)
+	// A new process/Designer reads the same database-backed configuration.
+	d, err = design.New(context.Background(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +133,7 @@ func TestProviderSettingsAndModelSelection(t *testing.T) {
 	if err := d.UpdateProvider(context.Background(), "openai", update); err != nil {
 		t.Fatal(err)
 	}
-	providers, err := d.Providers(context.Background())
+	providers, err = d.Providers(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,7 +38,7 @@ func TestProviderHealthUsesDraftWithoutSaving(t *testing.T) {
 			}))
 			defer upstream.Close()
 			store := &providerStore{configs: map[string]application.DesignProviderConfig{provider: {ID: provider, APIKey: "saved-secret", BaseURL: "https://saved.example/v1", Models: []string{"saved-model"}, DefaultModel: "saved-model"}}}
-			d, err := design.NewWithStore(context.Background(), design.Config{}, store)
+			d, err := design.New(context.Background(), store)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +72,7 @@ func TestProviderHealthUsesDraftWithoutSaving(t *testing.T) {
 func TestProviderHealthErrors(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "private-upstream-detail", 401) }))
 	defer upstream.Close()
-	d, err := design.New(context.Background(), design.Config{OpenAIKey: "env-secret"})
+	d, err := design.New(context.Background(), savedHealthStore(upstream.URL, "saved-secret"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestProviderHealthErrors(t *testing.T) {
 			if response.Code != tc.want {
 				t.Fatal(response.Code, response.Body.String())
 			}
-			if strings.Contains(response.Body.String(), "private-upstream-detail") || strings.Contains(response.Body.String(), "env-secret") {
+			if strings.Contains(response.Body.String(), "private-upstream-detail") || strings.Contains(response.Body.String(), "saved-secret") {
 				t.Fatal("upstream detail exposed")
 			}
 		})
@@ -106,7 +106,7 @@ func TestProviderHealthErrors(t *testing.T) {
 func TestProviderHealthDeadline(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(io.Discard, r.Body); <-r.Context().Done() }))
 	defer upstream.Close()
-	d, err := design.New(context.Background(), design.Config{OpenAIKey: "env-secret"})
+	d, err := design.New(context.Background(), savedHealthStore(upstream.URL, "saved-secret"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestProviderHealthExplainsRefusedPort(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	address := upstream.URL
 	upstream.Close()
-	d, err := design.New(context.Background(), design.Config{OpenAIKey: "private-key"})
+	d, err := design.New(context.Background(), savedHealthStore(address, "private-key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,4 +142,8 @@ func TestProviderHealthExplainsRefusedPort(t *testing.T) {
 	if strings.Contains(response.Body.String(), "private-key") {
 		t.Fatal("credential exposed")
 	}
+}
+
+func savedHealthStore(url, key string) *providerStore {
+	return &providerStore{configs: map[string]application.DesignProviderConfig{"openai": {ID: "openai", APIKey: key, BaseURL: url, Models: []string{"model"}, DefaultModel: "model", Enabled: true}}}
 }

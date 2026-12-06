@@ -25,18 +25,8 @@ import (
 
 const Timeout = 3 * time.Minute
 
-type Config struct {
-	OpenAIKey       string `env:"OPENAI_API_KEY"`
-	OpenAIBaseURL   string `env:"OPENAI_BASE_URL" default:"https://api.openai.com/v1"`
-	OpenAIModel     string `env:"OPENAI_MODEL" default:"gpt-4o-mini"`
-	DeepSeekKey     string `env:"DEEPSEEK_API_KEY"`
-	DeepSeekBaseURL string `env:"DEEPSEEK_BASE_URL" default:"https://api.deepseek.com"`
-	DeepSeekModel   string `env:"DEEPSEEK_MODEL" default:"deepseek-chat"`
-}
-
 type Designer struct {
 	sessions sync.Map
-	defaults []application.DesignProviderConfig
 	store    application.DesignProviderStore
 	chain    compose.Runnable[*run, *run]
 }
@@ -53,27 +43,9 @@ type run struct {
 	}
 }
 
-func New(ctx context.Context, cfg Config) (*Designer, error) {
-	return NewWithStore(ctx, cfg, nil)
-}
-
-func NewWithStore(ctx context.Context, cfg Config, store application.DesignProviderStore) (*Designer, error) {
-	if cfg.OpenAIBaseURL == "" {
-		cfg.OpenAIBaseURL = "https://api.openai.com/v1"
-	}
-	if cfg.OpenAIModel == "" {
-		cfg.OpenAIModel = "gpt-4o-mini"
-	}
-	if cfg.DeepSeekBaseURL == "" {
-		cfg.DeepSeekBaseURL = "https://api.deepseek.com"
-	}
-	if cfg.DeepSeekModel == "" {
-		cfg.DeepSeekModel = "deepseek-chat"
-	}
-	d := &Designer{store: store, defaults: []application.DesignProviderConfig{
-		{ID: "openai", BaseURL: cfg.OpenAIBaseURL, Models: []string{cfg.OpenAIModel}, DefaultModel: cfg.OpenAIModel, APIKey: cfg.OpenAIKey, Enabled: true},
-		{ID: "deepseek", BaseURL: cfg.DeepSeekBaseURL, Models: []string{cfg.DeepSeekModel}, DefaultModel: cfg.DeepSeekModel, APIKey: cfg.DeepSeekKey, Enabled: true},
-	}}
+// New reads provider credentials and saved settings exclusively from the store.
+func New(ctx context.Context, store application.DesignProviderStore) (*Designer, error) {
+	d := &Designer{store: store}
 	var err error
 	chain := compose.NewChain[*run, *run]()
 	chain.AppendLambda(compose.InvokableLambda(readType), compose.WithNodeKey("activity_type"))
@@ -89,7 +61,11 @@ func NewWithStore(ctx context.Context, cfg Config, store application.DesignProvi
 }
 
 func (d *Designer) configs(ctx context.Context) ([]application.DesignProviderConfig, error) {
-	configs := append([]application.DesignProviderConfig(nil), d.defaults...)
+	// These are form suggestions for unconfigured providers, never credentials.
+	configs := []application.DesignProviderConfig{
+		{ID: "openai", BaseURL: "https://api.openai.com/v1", Models: []string{"gpt-4o-mini"}, DefaultModel: "gpt-4o-mini", Enabled: true},
+		{ID: "deepseek", BaseURL: "https://api.deepseek.com", Models: []string{"deepseek-chat"}, DefaultModel: "deepseek-chat", Enabled: true},
+	}
 	if d.store != nil {
 		saved, err := d.store.DesignProviderConfigs(ctx)
 		if err != nil {

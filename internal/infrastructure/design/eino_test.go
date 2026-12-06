@@ -31,7 +31,10 @@ func newDesigner(t *testing.T, handler http.HandlerFunc) *design.Designer {
 	t.Helper()
 	upstream := httptest.NewServer(handler)
 	t.Cleanup(upstream.Close)
-	d, err := design.New(context.Background(), design.Config{OpenAIKey: "fake-openai", OpenAIBaseURL: upstream.URL, OpenAIModel: "test-openai", DeepSeekKey: "fake-deepseek", DeepSeekBaseURL: upstream.URL, DeepSeekModel: "test-deepseek"})
+	d, err := design.New(context.Background(), &providerStore{configs: map[string]application.DesignProviderConfig{
+		"openai":   {ID: "openai", APIKey: "fake-openai", BaseURL: upstream.URL, Models: []string{"test-openai"}, DefaultModel: "test-openai", Enabled: true},
+		"deepseek": {ID: "deepseek", APIKey: "fake-deepseek", BaseURL: upstream.URL, Models: []string{"test-deepseek"}, DefaultModel: "test-deepseek", Enabled: true},
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +245,7 @@ func TestDesignHTTPRejectsBeforeCallingProvider(t *testing.T) {
 }
 
 func TestUnavailableAndStreamFailure(t *testing.T) {
-	d, err := design.New(context.Background(), design.Config{})
+	d, err := design.New(context.Background(), &providerStore{configs: map[string]application.DesignProviderConfig{}})
 	if err != nil {
 		t.Fatal(err)
 	}
