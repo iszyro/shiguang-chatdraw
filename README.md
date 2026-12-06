@@ -72,6 +72,28 @@ make dev-api
 
 H5 使用微信登录或开发体验登录建立的会话参与。每次参与携带唯一 `Idempotency-Key`，响应丢失时使用原键重试。接口说明见 [API](docs/api.md)。
 
+## Chat Design 对话设计模板
+
+在活动编辑器填写活动设置和奖品后，打开「页面模板 → Chat Design · 对话设计模板」。先在侧边栏「设置 → AI 供应商与模型」中配置 OpenAI（含兼容接口）或 DeepSeek 的 Base URL、API Key、模型列表和默认模型，然后分别选择供应商与模型，描述页面风格和布局，例如「奖品改成可横向滑动的卡片」。支持继续对话修改已有模板。对话区仅选择已配置的供应商和模型，输入框底部发送消息；Enter 发送，Shift + Enter 换行。左侧完整区域用于 Chat Design，右侧在「预览 / 源码」之间切换，模板编辑与替换操作集中在右侧。
+
+前端提交的配置保存在 PostgreSQL，保存后立即生效，重启后保留，管理员共享使用。API Key 不会回显或存入浏览器存储；编辑时留空保留现有密钥，勾选「清除已保存的密钥」可删除。支持启用或停用供应商，每家可设置 1～30 个模型。修改配置记录审计日志，日志不包含密钥。点击「测试连接」可在保存前验证当前接口地址、密钥和默认模型；密钥留空时复用已有密钥。测试通过最小模型请求完成，会产生少量模型调用用量，限时 10 秒，显示结果和耗时，且不会保存配置。
+
+后端使用 Eino Chain 编排真实处理步骤，通过 SSE 展示「正在查看活动类型」「正在查看奖品」「正在查看当前模板与设计要求」「正在生成页面模板」「正在校验模板与预览兼容性」。校验通过后点击「应用生成模板」更新编辑器和移动预览，可撤销替换；最后保存草稿以保留模板。生成不会自动保存或发布活动。对话只保留在当前编辑器内，关闭或刷新后清空，最多带入最近 20 条消息。
+
+也可使用 `.env` 为尚未在前端保存配置的供应商提供初始值；修改环境变量后重启后端（Docker Compose 使用 `docker compose up -d`）：
+
+```dotenv
+OPENAI_API_KEY=你的密钥
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_MODEL=gpt-4o-mini
+# 或者配置 DeepSeek；两组也可同时填写，在工作台切换
+DEEPSEEK_API_KEY=你的密钥
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-chat
+```
+
+OpenAI 支持自定义兼容接口的 Base URL 和模型名。API Key 只保留在服务端，活动配置、奖品、当前模板和本轮对话会发给所选模型。生成限时 3 分钟，可点击「停止生成」取消；失败保留原模板。生成期间更改活动配置或源码后，需要重新生成才能应用结果。模板校验覆盖大小、Go 模板渲染、页面结构和 SDK 引用，不执行生成的 JavaScript；应用后请在移动预览中验证登录、参与和结果交互。
+
 ## 配置
 
 | 环境变量 | 说明 |
@@ -83,12 +105,14 @@ H5 使用微信登录或开发体验登录建立的会话参与。每次参与�
 | WEB_DIR | 默认 `web/dist` |
 | AUTH_DEV_LOGIN | 是否启用开发体验登录，程序默认关闭，示例配置为本地体验开启 |
 | WECHAT_APP_ID / WECHAT_APP_SECRET | 微信登录配置，必须同时设置 |
+| OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL | OpenAI 或兼容接口，默认地址 `https://api.openai.com/v1`、模型 `gpt-4o-mini`；Key 为空时禁用 |
+| DEEPSEEK_API_KEY / DEEPSEEK_BASE_URL / DEEPSEEK_MODEL | DeepSeek，默认地址 `https://api.deepseek.com`、模型 `deepseek-chat`；Key 为空时禁用 |
 | POSTGRES_PASSWORD | Docker Compose 数据库密码，必须设置 |
 | POSTGRES_USER / POSTGRES_DB | Docker Compose 数据库账号和库名，均默认 `shiguang_chatdraw` |
 
 独立执行迁移：`make migrate`。`/healthz` 检查进程，`/readyz` 检查数据库。生产环境使用 HTTPS。反向代理应保留原始 `Host`；本机终止 HTTPS 的代理需覆盖设置 `X-Forwarded-Proto: https`。
 
-当前为上线前整理后的初始结构，文件统一为 `internal/infrastructure/postgres/migrations/001_init.sql`，包含身份认证、活动、库存、参与记录、审计和开奖重试字段。首次启动使用空数据库；后续启动通过 `schema_migrations` 跳过已执行的初始化。旧开发库使用过此前的迁移时，请新建空库并更新连接配置。
+迁移位于 `internal/infrastructure/postgres/migrations/`：`001_init.sql` 包含身份认证、活动、库存、参与记录、审计和开奖重试字段；`002_design_providers.sql` 增加供应商配置。已有库升级时执行 `make migrate`（Docker 启动会自动迁移），无需清空数据。首次启动使用空数据库；后续启动通过 `schema_migrations` 跳过已执行的迁移。旧开发库使用过此前的迁移时，请新建空库并更新连接配置。
 
 ## 测试与压测
 

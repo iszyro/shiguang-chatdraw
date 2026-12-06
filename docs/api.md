@@ -69,6 +69,59 @@
 
 成功创建返回 HTTP 201 和活动对象；更新返回 HTTP 200。草稿查询中的库存为计划库存，发布后为实际余额，`inventory` 以奖项 ID 为键。状态操作和核销成功返回 `{"ok":true}`。
 
+### 对话设计模板
+
+以下接口均需管理密钥：
+
+- `GET /api/admin/templates/design/providers`：返回供应商配置，例如 `{"providers":[{"id":"openai","name":"OpenAI","model":"gpt-4o-mini","models":["gpt-4o-mini","gpt-4o"],"base_url":"https://api.openai.com/v1","enabled":true,"has_api_key":true,"available":true}]}`。`model` 是默认模型；密钥仅返回 `has_api_key` 状态，不回显内容。
+- `PUT /api/admin/templates/design/providers/{provider}`：保存配置，供应商仅支持 `openai` 和 `deepseek`。请求示例：`{"base_url":"https://api.openai.com/v1","models":["gpt-4o-mini","gpt-4o"],"default_model":"gpt-4o-mini","api_key":"新密钥","clear_api_key":false,"enabled":true}`。模型列表须为 1～30 个不重复、非空的 ID，默认模型必须包含在列表中。`api_key` 省略或留空保留原密钥，`clear_api_key=true` 清除密钥，清除与替换不可同时使用。Base URL 仅支持 HTTP/HTTPS，不允许 URL 凭据、查询参数或片段。配置保存到 PostgreSQL 后立即生效，成功返回更新后的完整 `providers` 列表。保存记录 `design_provider.update` 审计，不包含密钥。数据库配置优先于环境变量；密钥清除、供应商停用不会回退使用环境变量密钥。
+- `POST /api/admin/templates/design/providers/{provider}/healthz`：连接测试，需管理鉴权，请求结构与供应商 PUT 相同。使用传入的尚未保存的接口地址和默认模型，以最小模型调用验证接口和密钥；API Key 留空时复用已有密钥，`clear_api_key=true` 时不复用。无须启用供应商，不保存配置、不写变更审计。成功返回 `{"ok":true,"provider":"openai","model":"gpt-4o-mini","latency_ms":125,"message":"连接成功，模型调用正常"}`。模型调用限制 16 个输出 token，10 秒超时，测试会产生少量用量。未填密钥或非法配置返回 400，鉴权失败 401，目标端口拒绝连接返回 502（`design_connection_refused`），其他上游错误返回 502（`design_connection_failed`），超时返回 504（`design_connection_timeout`）；响应不包含密钥或上游原始错误详情。
+- `POST /api/admin/templates/design`：根据当前草稿配置和模板生成新模板，不保存或发布活动。
+
+请求体：
+
+```json
+{
+  "provider": "deepseek",
+  "model": "deepseek-chat",
+  "prompt": "奖品改成横向滑动卡片，保留登录和参与按钮",
+  "campaign": {
+    "name": "冬日暖心好礼",
+    "description": "中奖后请联系运营领取",
+    "template_html": "",
+    "mode": "instant",
+    "starts_at": "2026-12-04T09:00:00+08:00",
+    "ends_at": "2026-12-11T18:00:00+08:00",
+    "draw_at": null,
+    "per_user_limit": 3,
+    "miss_weight": 70,
+    "prizes": [{"name":"咖啡券","stock":20,"weight":30}]
+  },
+  "history": [
+    {"role":"user","content":"使用蓝色主题"},
+    {"role":"assistant","content":"已调整为蓝色主题"}
+  ]
+}
+```
+
+`campaign` 为上文活动创建的完整对象，必须通过相同的配置校验，未保存的草稿也可使用。`provider` 仅支持 `openai` 和 `deepseek`；`model` 省略时使用该供应商默认模型，否则必须在供应商的模型列表中；`prompt` 非空且不超过 8000 字节；`history` 可省略，最多 20 条，仅允许 user/assistant，每条非空且不超过 8000 字节。当前模板最多 256 KiB。
+
+成功连接返回 `Content-Type: text/event-stream`，事件按步骤顺序发送：
+
+```text
+event: tip
+data: {"type":"tip","step":"activity_type","message":"正在查看活动类型 · 即时抽奖"}
+
+event: tip
+data: {"type":"tip","step":"prizes","message":"正在查看奖品 · 共 2 项"}
+
+event: result
+data: {"type":"result","message":"已调整为滑动卡片","html":"完整的 HTML 模板"}
+
+```
+
+五个步骤依次为 `activity_type`、`prizes`、`template`、`generate`、`validate`；`result` 仅在模板通过校验后发送。每 15 秒发送 SSE 注释心跳，客户端应忽略注释。生成阶段失败发送 `event: error`，数据为 `{"type":"error","message":"错误说明"}`，随后关闭连接；HTTP 已为 200，客户端必须检查事件并把缺少 `result` 的断流视为失败。连接建立前的鉴权、请求校验和模型未配置错误使用普通 JSON，分别返回 401、400、503（`design_unavailable`）。超时为 3 分钟，客户端中断连接会取消模型请求。反向代理应关闭此接口的响应缓冲并设置大于 3 分钟的读取超时。
+
 ## 用户接口
 
 | 方法 | 路径 | 说明 |
