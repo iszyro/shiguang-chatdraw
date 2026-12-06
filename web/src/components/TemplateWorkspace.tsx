@@ -15,6 +15,7 @@ import "./template-workspace.css";
 import { previewDocument } from "./preview-document";
 import { ChatDesign } from "./ChatDesign";
 import { TemplateGuide } from "./TemplateGuide";
+import { TemporaryPreview } from "./TemporaryPreview";
 
 export const blankTemplate = `<!doctype html>
 <html lang="zh-CN">
@@ -32,6 +33,7 @@ export const blankTemplate = `<!doctype html>
 type Props = {
   source: string;
   getCampaign: () => unknown;
+  getPreviewCampaign: () => unknown;
   onDesignApply: (source: string) => void;
   onSource: (source: string) => void;
   onBlank: () => void;
@@ -290,6 +292,23 @@ export function TemplateWorkspace(props: Props) {
                 <Smartphone size={16} />
                 预览
               </span>
+              <TemporaryPreview
+                getCampaign={props.getPreviewCampaign}
+                phase={props.phase}
+                result={props.scheduled ? "won" : props.result}
+                snapshotKey={JSON.stringify([
+                  props.source,
+                  props.html,
+                  props.phase,
+                  props.result,
+                ])}
+                disabled={
+                  props.disabled ||
+                  props.previewPending ||
+                  !props.source.trim() ||
+                  !!props.previewError
+                }
+              />
               <div className="template-simulation-controls">
                 <label
                   className="template-phase-control"

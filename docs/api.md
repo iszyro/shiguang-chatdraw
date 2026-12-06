@@ -124,6 +124,14 @@ data: {"type":"result","message":"已调整为滑动卡片","html":"完整的 HT
 
 五个步骤依次为 `activity_type`、`prizes`、`template`、`generate`、`validate`；`result` 仅在模板通过校验后发送。生成阶段使用模型流式输出，并节流发送 `event: progress`，数据为 `{"type":"progress","step":"generate","characters":1280}`；`characters` 为累计收到的模型输出字符数（含 JSON 包装），不是完成百分比，不包含未校验的 HTML。客户端收到 `result` 后自动填入模板并更新预览；如果生成期间活动配置或模板已被手动更改，则保留手动内容并提示重新生成。每 15 秒发送 SSE 注释心跳，客户端应忽略注释。生成阶段失败发送 `event: error`，数据为 `{"type":"error","message":"错误说明"}`，随后关闭连接；HTTP 已为 200，客户端必须检查事件并把缺少 `result` 或 `reply` 终止事件的断流视为失败。连接建立前的鉴权、请求校验和模型未配置错误使用普通 JSON，分别返回 401、400、503（`design_unavailable`）。超时为 3 分钟，客户端中断连接会取消模型请求。反向代理应关闭此接口的响应缓冲并设置大于 3 分钟的读取超时。
 
+### 临时预览链接
+
+`POST /api/admin/templates/preview-links` 需管理员鉴权，请求体与 `/templates/preview` 相同（campaign、phase、result）。成功返回 201：`{"url":"/api/previews/随机令牌","expires_at":"ISO时间"}`。服务端强制以 Preview 模式渲染当前草稿，无须保存或发布活动。
+
+`GET/HEAD /api/previews/{token}` 凭随机链接访问，无须登录，返回生成时的 HTML 页面快照。有效期 1 小时；不存在返回 404，已检测到过期返回 410。页面使用 CSP sandbox 隔离并禁止 API 网络请求，抽奖等交互均为模拟。链接不含管理密钥，二维码在浏览器本地生成。
+
+临时快照保存在服务内存中，每个进程最多 128 份、总计 32 MiB，容量不足返回 503。过期数据会在读取或创建链接时回收，重启服务会使链接失效。多实例部署须让临时链接请求访问创建快照的同一实例。链接是固定快照，修改页面后需重新生成；已有链接在到期前保持不变。
+
 ## 用户接口
 
 | 方法 | 路径 | 说明 |

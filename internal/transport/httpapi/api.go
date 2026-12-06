@@ -22,10 +22,11 @@ import (
 )
 
 type API struct {
-	service   application.Service
-	adminHash [32]byte
-	auth      *Auth
-	designer  application.Designer
+	service       application.Service
+	adminHash     [32]byte
+	auth          *Auth
+	designer      application.Designer
+	previewShares previewShareStore
 }
 
 func New(service application.Service, adminKey string) http.Handler {
@@ -49,6 +50,8 @@ func NewWithDesigner(service application.Service, adminKey string, auth *Auth, d
 	mux.HandleFunc("POST /api/admin/templates/design/{id}/messages", a.admin(a.steerDesign))
 	mux.HandleFunc("GET /api/admin/templates/default", a.admin(a.defaultTemplate))
 	mux.HandleFunc("POST /api/admin/templates/preview", a.admin(a.previewTemplate))
+	mux.HandleFunc("POST /api/admin/templates/preview-links", a.admin(a.createPreviewLink))
+	mux.HandleFunc("GET /api/previews/{token}", a.handle(a.openPreviewLink))
 	mux.HandleFunc("GET /api/admin/overview", a.admin(a.overview))
 	mux.HandleFunc("GET /api/admin/campaigns", a.admin(a.campaigns))
 	mux.HandleFunc("POST /api/admin/campaigns", a.admin(a.save))
@@ -322,35 +325,41 @@ func (a *API) defaultTemplate(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 func (a *API) previewTemplate(w http.ResponseWriter, r *http.Request) error {
-	var input struct {
-		Campaign draw.Campaign `json:"campaign"`
-		Phase    string        `json:"phase"`
-		Result   string        `json:"result"`
-	}
+	var input templatePreviewInput
 	if err := decode(w, r, &input); err != nil {
 		return err
 	}
-	if err := input.Campaign.Validate(); err != nil {
-		return err
-	}
-	switch input.Phase {
-	case "active", "paused", "upcoming", "ended":
-	default:
-		return fmt.Errorf("%w: 预览状态不合法", draw.ErrInvalid)
-	}
-	switch input.Result {
-	case "won", "lost":
-	default:
-		return fmt.Errorf("%w: 预览结果不合法", draw.ErrInvalid)
-	}
-	input.Campaign.State = draw.Active
-	if input.Campaign.ID == "" {
-		input.Campaign.ID = "00000000-0000-4000-8000-000000000000"
-	}
-	html, err := h5.Render(input.Campaign, h5.Options{Preview: true, Phase: input.Phase, Result: input.Result})
+	html, err := renderTemplatePreview(input)
 	if err != nil {
 		return err
 	}
 	respond(w, 200, map[string]string{"html": html})
 	return nil
+}
+
+type templatePreviewInput struct {
+	Campaign draw.Campaign `json:"campaign"`
+	Phase    string        `json:"phase"`
+	Result   string        `json:"result"`
+}
+
+func renderTemplatePreview(input templatePreviewInput) (string, error) {
+	if err := input.Campaign.Validate(); err != nil {
+		return "", err
+	}
+	switch input.Phase {
+	case "active", "paused", "upcoming", "ended":
+	default:
+		return "", fmt.Errorf("%w: 预览状态不合法", draw.ErrInvalid)
+	}
+	switch input.Result {
+	case "won", "lost":
+	default:
+		return "", fmt.Errorf("%w: 预览结果不合法", draw.ErrInvalid)
+	}
+	input.Campaign.State = draw.Active
+	if input.Campaign.ID == "" {
+		input.Campaign.ID = "00000000-0000-4000-8000-000000000000"
+	}
+	return h5.Render(input.Campaign, h5.Options{Preview: true, Phase: input.Phase, Result: input.Result})
 }

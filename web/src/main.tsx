@@ -1518,6 +1518,7 @@ function CampaignEditor({
           >
             <TemplateWorkspace
               getCampaign={input}
+              getPreviewCampaign={previewInput}
               onDesignApply={(source) => {
                 setPreviousTemplate(templateHTML);
                 setTemplateHTML(source);

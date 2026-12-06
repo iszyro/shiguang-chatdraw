@@ -806,3 +806,151 @@ test("stopping generation preserves the new unsent draft", async ({ page }) => {
   await expect(input).toHaveValue("输入中的新想法");
   await expect(input).toBeFocused();
 });
+
+async function prepareTemporaryPreview(page: import("@playwright/test").Page) {
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await page.getByLabel("模板 HTML").fill(generated);
+  await page.getByRole("tab", { name: "预览", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "手机预览", exact: true }),
+  ).toBeEnabled();
+}
+
+test("temporary preview shows a local QR code and copyable snapshot link without saving", async ({
+  page,
+}) => {
+  await openDesign(page);
+  const requests: any[] = [];
+  const publicHeaders: any[] = [];
+  const saved: string[] = [];
+  await page.route("**/api/admin/campaigns", (route) => {
+    saved.push(route.request().method());
+    return route.fulfill({ json: {} });
+  });
+  await page.route("**/api/admin/templates/preview-links", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({
+      status: 201,
+      json: {
+        url: `/api/previews/snapshot-${requests.length}`,
+        expires_at: new Date(Date.now() + 3600000).toISOString(),
+      },
+    });
+  });
+  await page.context().route("**/api/previews/*", (route) => {
+    publicHeaders.push(route.request().headers());
+    return route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: "<h1>冬日好礼临时预览</h1>",
+    });
+  });
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          (window as any).copiedPreview = text;
+        },
+      },
+    }),
+  );
+  await expect(
+    page.getByRole("button", { name: "手机预览", exact: true }),
+  ).toBeDisabled();
+  await prepareTemporaryPreview(page);
+  await page.getByLabel("模拟活动状态").selectOption("paused");
+  await page.getByRole("button", { name: "手机预览", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "临时预览", exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole("img", { name: "临时预览二维码", exact: true }),
+  ).toBeVisible();
+  const expectedURL = new URL("/api/previews/snapshot-1", page.url()).href;
+  await expect(dialog.getByLabel("临时预览链接", { exact: true })).toHaveValue(
+    expectedURL,
+  );
+  expect(requests[0]).toMatchObject({
+    phase: "paused",
+    result: "won",
+    campaign: { name: "冬日好礼", template_html: generated },
+  });
+  await dialog.getByRole("button", { name: "复制链接", exact: true }).click();
+  expect(await page.evaluate(() => (window as any).copiedPreview)).toBe(
+    expectedURL,
+  );
+  await expect(dialog.getByText("链接已复制", { exact: true })).toBeVisible();
+  const popupReady = page.waitForEvent("popup");
+  await dialog.getByRole("link", { name: "打开预览", exact: true }).click();
+  const popup = await popupReady;
+  await expect(
+    popup.getByRole("heading", { name: "冬日好礼临时预览" }),
+  ).toBeVisible();
+  expect(publicHeaders[0].authorization).toBeUndefined();
+  await popup.close();
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "手机预览", exact: true }),
+  ).toBeFocused();
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  const updated = generated.replace("滑动奖品", "最新奖品");
+  await page.getByLabel("模板 HTML").fill(updated);
+  await page.getByRole("tab", { name: "预览", exact: true }).click();
+  await page.getByRole("button", { name: "手机预览", exact: true }).click();
+  await expect(dialog.getByLabel("临时预览链接", { exact: true })).toHaveValue(
+    new URL("/api/previews/snapshot-2", page.url()).href,
+  );
+  expect(requests[1].campaign.template_html).toBe(updated);
+  expect(saved).toHaveLength(0);
+});
+
+test("temporary preview supports retry, expiry, and regeneration on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openDesign(page);
+  await page.getByRole("tab", { name: "模板", exact: true }).click();
+  await prepareTemporaryPreview(page);
+  await page.clock.install();
+  let count = 0;
+  await page.route("**/api/admin/templates/preview-links", async (route) => {
+    if (++count === 1)
+      return route.fulfill({
+        status: 503,
+        json: { error: { message: "临时预览生成失败" } },
+      });
+    const now = await page.evaluate(() => Date.now());
+    return route.fulfill({
+      status: 201,
+      json: {
+        url: `/api/previews/mobile-${count}`,
+        expires_at: new Date(now + 3600000).toISOString(),
+      },
+    });
+  });
+  await page.getByRole("button", { name: "手机预览", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "临时预览", exact: true });
+  await expect(dialog.getByRole("alert")).toHaveText("临时预览生成失败");
+  await dialog.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(
+    dialog.getByRole("img", { name: "临时预览二维码", exact: true }),
+  ).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.screenshot({
+    path: "/tmp/chatdraw-temporary-preview-mobile.png",
+    fullPage: true,
+  });
+  await page.clock.fastForward(3600010);
+  await expect(
+    dialog.getByText("链接已过期，请重新生成。", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("img", { name: "临时预览二维码", exact: true }),
+  ).toHaveCount(0);
+  await dialog.getByRole("button", { name: "重新生成", exact: true }).click();
+  await expect(dialog.getByLabel("临时预览链接", { exact: true })).toHaveValue(
+    new URL("/api/previews/mobile-3", page.url()).href,
+  );
+});
