@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  ADMIN_AUTH_EXPIRED,
   hasToken,
   setToken,
   num,
@@ -2283,6 +2284,25 @@ function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  function returnToLogin() {
+    setToken("");
+    setAuthenticated(false);
+    setNav("overview");
+    setDetail(null);
+    setEditor(null);
+    setCampaignId("");
+    setSidebar(false);
+    setToast("");
+    clearTimeout(toastTimer.current);
+    window.history.replaceState(null, "", "/");
+  }
+  useEffect(() => {
+    window.addEventListener(ADMIN_AUTH_EXPIRED, returnToLogin);
+    if (!hasToken()) returnToLogin();
+    // Validate saved credentials even on pages that do not load admin data.
+    else void api("/overview").catch(() => {});
+    return () => window.removeEventListener(ADMIN_AUTH_EXPIRED, returnToLogin);
+  }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
   useEffect(() => {
     function sync() {
@@ -2402,15 +2422,7 @@ function App() {
               <strong>运营管理员</strong>
               <small>当前管理会话</small>
             </div>
-            <IconButton
-              label="退出管理台"
-              onClick={() => {
-                setToken("");
-                setAuthenticated(false);
-                setDetail(null);
-                setEditor(null);
-              }}
-            >
+            <IconButton label="退出管理台" onClick={returnToLogin}>
               <LogOut size={17} />
             </IconButton>
           </div>

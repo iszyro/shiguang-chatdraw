@@ -68,6 +68,7 @@ export class ApiError extends Error {
   }
 }
 let token = sessionStorage.getItem("shiguang-chatdraw-admin-key") || "";
+export const ADMIN_AUTH_EXPIRED = "shiguang-chatdraw-admin-auth-expired";
 export function setToken(value: string) {
   token = value;
   if (value) sessionStorage.setItem("shiguang-chatdraw-admin-key", value);
@@ -81,9 +82,14 @@ export async function api<T>(
   options: RequestInit = {},
 ): Promise<T> {
   const headers = new Headers(options.headers);
-  headers.set("Authorization", `Bearer ${token}`);
+  const requestToken = token;
+  headers.set("Authorization", `Bearer ${requestToken}`);
   if (options.body) headers.set("Content-Type", "application/json");
   const response = await fetch(`/api/admin${path}`, { ...options, headers });
+  if (response.status === 401 && requestToken === token) {
+    setToken("");
+    window.dispatchEvent(new Event(ADMIN_AUTH_EXPIRED));
+  }
   const data = await response.json();
   if (!response.ok)
     throw new ApiError(
