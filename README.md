@@ -1,4 +1,20 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" alt="拾光 ChatDraw Logo" width="128" height="128" />
+
 # 拾光 ChatDraw
+
+[![Go](https://img.shields.io/badge/Go-1.25%2B-00ADD8.svg)](https://go.dev/)
+[![React](https://img.shields.io/badge/React-19-61DAFB.svg)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6.svg)](https://www.typescriptlang.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791.svg)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
+
+**与 Agent 对话，设计、发布并管理你的抽奖活动**
+
+[快速开始](#运行) · [使用说明](#使用) · [API 文档](docs/api.md) · [模板与 SDK](docs/h5-templates.md)
+
+</div>
 
 拾光 ChatDraw（`shiguang-chatdraw`）是一个抽奖活动项目。“拾光”取“拾起美好时光”的意思，适合节日抽奖、会员回馈等场景。
 
